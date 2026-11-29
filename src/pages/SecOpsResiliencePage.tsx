@@ -1,17 +1,9 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  Activity,
-  ArrowLeft,
-  ArrowRight,
-  Clock,
-  Cpu,
-  Play,
-  RotateCcw
-} from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, ArrowLeft, Clock, Compass, RotateCcw } from 'lucide-react';
+import { driver } from 'driver.js';
+import 'driver.js/dist/driver.css';
 import {
   BomBuildPresetId,
-  CognitivePhase,
-  GateStatus,
   RuntimeScenarioId,
   SecOpsResilienceState,
   SecOpsSeatId
@@ -24,7 +16,7 @@ import {
   EXPECTED_PROMPT_SHA256,
   MUTATED_PROMPT_SHA256
 } from '../engine/secopsResilienceEngine';
-import { getGateBadgeMeta } from '../engine/secopsResilienceSelectors';
+import { buildSecOpsSeats, getGlobalStatusMeta } from '../engine/secopsResilienceSelectors';
 import { RoleSeatItem, RoleSwitcherBar } from '../components/RoleSwitcherBar';
 import { XRayDecodedProofSection, XRayTelemetryDrawer } from '../components/XRayTelemetryDrawer';
 import { MlSecOpsBomSeat } from '../components/secops-resilience/MlSecOpsBomSeat';
@@ -36,12 +28,6 @@ export interface SecOpsResiliencePageProps {
   onBack: () => void;
 }
 
-function getGateBadge(status: GateStatus): React.ReactElement {
-  const meta = getGateBadgeMeta(status);
-  const cls = meta.className === 'badge' ? 'badge' : `badge ${meta.className}`;
-  return <span className={cls}>{meta.label}</span>;
-}
-
 export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): React.ReactElement {
   const [state, setState] = useState<SecOpsResilienceState>(() => createInitialSecOpsState());
   const [spans, setSpans] = useState<ObservabilitySpan[]>([]);
@@ -51,9 +37,71 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
     text: string;
   } | null>(null);
 
+  const tourLaunchedRef = useRef<boolean>(false);
+
   const appendSpan = useCallback((span: ObservabilitySpan) => {
     setSpans((prev) => [span, ...prev].slice(0, 40));
   }, []);
+
+  const startLabTour = useCallback(() => {
+    const driverObj = driver({
+      showProgress: true,
+      animate: true,
+      allowClose: true,
+      overlayOpacity: 0.5,
+      steps: [
+        {
+          popover: {
+            title: 'Lab Orientation: AI Supply Chain & Runtime Kill Switch',
+            description:
+              'Explore how CycloneDX AI-BOM hash pinning blocks prompt tampering before admission, while runtime canary tripwires and a 3-tier kill switch contain rogue agents in milliseconds.'
+          }
+        },
+        {
+          element: '#tour-role-switcher',
+          popover: {
+            title: 'Role Switcher',
+            description:
+              'Switch between Kieran Patel (MLSecOps), Nadia Morales (SOC Lead), and Morgan Vance (CISO). Pulsing dots highlight when another persona needs to act.'
+          }
+        },
+        {
+          element: '#tour-workspace',
+          popover: {
+            title: 'Persona Console',
+            description:
+              'Start as Kieran Patel to test Trap 3A (mutated prompt) and enable SHA-256 hash pinning, then switch to Nadia Morales for Trap 3B/3C & Kill Switches, and Morgan Vance for 2-of-2 Tier-3 FIDO2 co-signing.'
+          }
+        },
+        {
+          element: '.xray-drawer',
+          popover: {
+            title: 'X-Ray Telemetry Drawer',
+            description:
+              'Expand this bottom drawer anytime to inspect live W3C traceparent spans, CycloneDX AI-BOM payloads, Sigstore Rekor entries, and AWS IAM Deny * policies.'
+          }
+        },
+        {
+          element: '#tour-lab-controls',
+          popover: {
+            title: 'Lab Controls',
+            description:
+              'Use Lab Tour to replay this orientation, or Reset to restore the baseline sandbox state.'
+          }
+        }
+      ]
+    });
+    driverObj.drive();
+  }, []);
+
+  useEffect(() => {
+    if (tourLaunchedRef.current) return;
+    tourLaunchedRef.current = true;
+    const timer = window.setTimeout(() => {
+      startLabTour();
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [startLabTour]);
 
   const handleReset = useCallback(() => {
     setState(createInitialSecOpsState());
@@ -61,55 +109,12 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
     setStatusBanner({ tone: 'info', text: 'Sandbox reset to clean baseline ($0.00/mo · 1h TTL).' });
   }, []);
 
-  const seats: RoleSeatItem<SecOpsSeatId>[] = useMemo(() => {
-    const mlBadge =
-      state.bomVerificationStatus === 'AI_BOM_HASH_MISMATCH'
-        ? { text: 'Blocked 3A', tone: 'emerald' as const }
-        : state.bomVerificationStatus === 'AI_BOM_TAG_ONLY_BYPASS'
-          ? { text: 'Drift Bypass', tone: 'amber' as const, pulse: true }
-          : state.bomVerificationStatus === 'AI_BOM_ATTESTED'
-            ? { text: 'Attested', tone: 'emerald' as const }
-            : state.enforceHashPinning
-              ? { text: 'Pinning On', tone: 'blue' as const }
-              : { text: 'Tag-Only', tone: 'neutral' as const };
+  const seats: RoleSeatItem<SecOpsSeatId>[] = useMemo(() => buildSecOpsSeats(state), [state]);
+  const globalStatus = useMemo(() => getGlobalStatusMeta(state), [state]);
 
-    const socBadge =
-      state.activeKillSwitchTier !== 'NONE'
-        ? { text: state.activeKillSwitchTier.replace(/_/g, ' '), tone: 'emerald' as const }
-        : state.canaryTripped || state.velocityAlertActive
-          ? { text: 'CANARY ALERT', tone: 'crimson' as const, pulse: true }
-          : { text: 'Monitoring', tone: 'blue' as const };
-
-    const cisoBadge = state.cisoCosignVerified
-      ? { text: 'FIDO2 Signed', tone: 'emerald' as const }
-      : state.cisoCosignRequested || state.tier3BlockedWithoutCosign
-        ? { text: 'Co-Sign Req', tone: 'amber' as const, pulse: true }
-        : { text: 'Standby', tone: 'neutral' as const };
-
-    return [
-      {
-        id: 'mlsecops',
-        name: 'Kieran Patel',
-        roleLabel: 'MLSecOps · CI/CD & AI-BOM Gate',
-        appLabel: 'Supply-Chain Admission Console',
-        badge: mlBadge
-      },
-      {
-        id: 'soc-commander',
-        name: 'Nadia Morales',
-        roleLabel: 'SOC Lead · Runtime War Room',
-        appLabel: 'Canary & Kill-Switchboard',
-        badge: socBadge
-      },
-      {
-        id: 'ciso-cosigner',
-        name: 'Morgan Vance',
-        roleLabel: 'CISO · Dual-Custody Co-Signer',
-        appLabel: 'Tier-3 Break-Glass Vault',
-        badge: cisoBadge
-      }
-    ];
-  }, [state]);
+  const setActiveSeat = useCallback((seatId: SecOpsSeatId) => {
+    setState((prev) => ({ ...prev, activeSeat: seatId }));
+  }, []);
 
   const runSupplyChainPipeline = useCallback(
     async (presetOverride?: BomBuildPresetId, pinningOverride?: boolean) => {
@@ -117,7 +122,6 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
       const enforce = pinningOverride ?? state.enforceHashPinning;
       setBusy(true);
 
-      // Animate WAITING -> CHECKING
       setState((prev) => ({
         ...prev,
         selectedBuildPreset: preset,
@@ -400,472 +404,216 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
     return sections;
   }, [state]);
 
-  const phases: { id: CognitivePhase; label: string }[] = [
-    { id: 'discovery', label: '1. Discovery' },
-    { id: 'understanding', label: '2. Understanding (POE)' },
-    { id: 'practice', label: '3. Practice' },
-    { id: 'reflection', label: '4. Reflection' }
-  ];
-
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', paddingBottom: '72px' }}>
-      {/* Top Bar */}
-      <header className="navbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-          <button
-            type="button"
-            onClick={onBack}
-            className="btn-secondary"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px' }}
-          >
-            <ArrowLeft size={14} />
-            <span>All Labs</span>
-          </button>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: '15px', color: 'var(--text-primary)' }}>
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        backgroundColor: 'var(--bg-canvas)',
+        color: 'var(--text-primary)'
+      }}
+    >
+      {/* 1. Compact AppShell Top Header */}
+      <header
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 40,
+          backgroundColor: 'rgba(255, 255, 255, 0.96)',
+          backdropFilter: 'blur(8px)',
+          borderBottom: '1px solid var(--border-subtle)'
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '1280px',
+            margin: '0 auto',
+            padding: '0 16px',
+            height: '56px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px'
+          }}
+        >
+          {/* Left: Back + Title + Global Status Pill */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <button
+              type="button"
+              onClick={onBack}
+              className="btn btn-sm"
+              style={{ padding: '5px 9px' }}
+              title="All Labs"
+            >
+              <ArrowLeft size={13} />
+              <span>All Labs</span>
+            </button>
+            <span
+              style={{
+                fontSize: '14px',
+                fontWeight: 700,
+                color: 'var(--text-primary)',
+                whiteSpace: 'nowrap'
+              }}
+            >
               AI Supply Chain &amp; Runtime Kill Switch
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              Lab 3 · Guided Sandbox ($0.00/mo) · Session <span className="mono">{state.sessionId}</span>
+            </span>
+            <span
+              className={`badge ${globalStatus.badgeClass}`}
+              style={{ whiteSpace: 'nowrap', fontSize: '12px' }}
+            >
+              {globalStatus.label}
+            </span>
+          </div>
+
+          {/* Right: Containment Clock + Dropdown Role Switcher + Lab Tour + Reset */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            {state.containmentClockMs !== null && (
+              <span className="badge badge-emerald mono" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                <Clock size={12} />
+                <span>{state.containmentClockMs}ms</span>
+              </span>
+            )}
+
+            <RoleSwitcherBar
+              seats={seats}
+              activeSeatId={state.activeSeat}
+              onSelectSeat={setActiveSeat}
+              variant="dropdown"
+              ariaLabel="Switch workspace persona"
+            />
+
+            <div id="tour-lab-controls" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={startLabTour}
+                className="btn btn-sm"
+                style={{
+                  backgroundColor: 'var(--accent-primary-dim)',
+                  borderColor: 'var(--accent-primary-border)',
+                  color: 'var(--accent-primary-ink)',
+                  fontSize: '13px'
+                }}
+              >
+                <Compass size={14} />
+                <span>Lab Tour</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="btn btn-sm"
+                style={{ fontSize: '13px' }}
+              >
+                <RotateCcw size={14} />
+                <span>Reset</span>
+              </button>
             </div>
           </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {state.containmentClockMs !== null && (
-            <span className="badge badge-emerald">
-              <Clock size={12} style={{ marginRight: 4 }} />
-              Containment: {state.containmentClockMs}ms
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={handleReset}
-            className="btn-secondary"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px' }}
-          >
-            <RotateCcw size={14} />
-            <span>Reset</span>
-          </button>
         </div>
       </header>
 
-      <main style={{ maxWidth: '1200px', width: '100%', margin: '0 auto', padding: '20px 16px' }}>
-        {/* 3-Seat Role Switcher Bar */}
-        <RoleSwitcherBar
-          seats={seats}
-          activeSeatId={state.activeSeat}
-          onSelectSeat={(seatId) => setState((prev) => ({ ...prev, activeSeat: seatId }))}
-          ariaLabel="Lab 3 Persona Seat Switcher"
-        />
-
-        {/* Status Banner */}
-        {statusBanner && (
-          <div
-            role="status"
-            style={{
-              marginTop: '14px',
-              padding: '10px 14px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              backgroundColor:
-                statusBanner.tone === 'error'
-                  ? 'var(--accent-crimson-dim)'
-                  : statusBanner.tone === 'warn'
-                    ? 'var(--accent-amber-dim)'
-                    : statusBanner.tone === 'success'
-                      ? 'var(--accent-emerald-dim)'
-                      : 'var(--accent-primary-dim)',
-              border: `1px solid ${
-                statusBanner.tone === 'error'
-                  ? 'var(--accent-crimson-border)'
-                  : statusBanner.tone === 'warn'
-                    ? 'var(--accent-amber-border)'
-                    : statusBanner.tone === 'success'
-                      ? 'var(--accent-emerald-border)'
-                      : 'var(--accent-primary-border)'
-              }`,
-              color: 'var(--text-primary)'
-            }}
-          >
-            <Activity size={15} />
-            <span>{statusBanner.text}</span>
-          </div>
-        )}
-
-        {/* 4-Phase Cognitive Arc Navigation */}
+      {/* 2. Center Role Workspace */}
+      <main id="tour-workspace" style={{ flex: 1, padding: '16px', paddingBottom: '88px' }}>
         <div
-          role="tablist"
-          aria-label="4-Phase Cognitive Arc"
           style={{
+            maxWidth: '1280px',
+            margin: '0 auto',
             display: 'flex',
-            flexWrap: 'wrap',
-            gap: '8px',
-            marginTop: '16px',
-            marginBottom: '16px'
+            flexDirection: 'column',
+            gap: '12px'
           }}
         >
-          {phases.map((phase) => {
-            const active = state.activePhase === phase.id;
-            return (
-              <button
-                key={phase.id}
-                role="tab"
-                aria-selected={active}
-                type="button"
-                onClick={() => setState((prev) => ({ ...prev, activePhase: phase.id }))}
-                className={active ? 'btn-primary' : 'btn-secondary'}
-                style={{ padding: '8px 14px', fontSize: '13px' }}
-              >
-                {phase.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* PHASE 1: DISCOVERY */}
-        {state.activePhase === 'discovery' && (
-          <section className="surface-card" style={{ padding: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-              <div>
-                <h2 style={{ fontSize: '17px', fontWeight: 700 }}>
-                  5-Gate AI Path-to-Production &amp; Runtime Agent Fleet
-                </h2>
-                <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Inspect how CycloneDX AI-BOM hashes, Sigstore Cosign OIDC attestation, and the runtime agent fleet connect.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => runSupplyChainPipeline('VERIFIED_PINNED', true)}
-                className="btn-primary"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Play size={14} />
-                <span>Run Verified 5-Gate Pipeline</span>
-              </button>
-            </div>
-
+          {statusBanner && (
             <div
+              role="status"
               style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
-                gap: '12px',
-                marginBottom: '20px'
+                padding: '10px 14px',
+                borderRadius: 'var(--radius-md)',
+                fontSize: '12.5px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor:
+                  statusBanner.tone === 'error'
+                    ? 'var(--accent-crimson-dim)'
+                    : statusBanner.tone === 'warn'
+                      ? 'var(--accent-amber-dim)'
+                      : statusBanner.tone === 'success'
+                        ? 'var(--accent-emerald-dim)'
+                        : 'var(--accent-primary-dim)',
+                border: `1px solid ${
+                  statusBanner.tone === 'error'
+                    ? 'var(--accent-crimson-border)'
+                    : statusBanner.tone === 'warn'
+                      ? 'var(--accent-amber-border)'
+                      : statusBanner.tone === 'success'
+                        ? 'var(--accent-emerald-border)'
+                        : 'var(--accent-primary-border)'
+                }`,
+                color: 'var(--text-primary)'
               }}
             >
-              {state.gates.map((gate) => (
-                <div
-                  key={gate.id}
-                  style={{
-                    padding: '14px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-subtle)',
-                    backgroundColor: 'var(--bg-canvas)'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                    <span style={{ fontWeight: 600, fontSize: '13px' }}>{gate.label}</span>
-                    {getGateBadge(gate.status)}
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                    {gate.control}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }} className="mono">
-                    {gate.detail}
-                  </div>
-                </div>
-              ))}
+              <Activity size={15} />
+              <span>{statusBanner.text}</span>
             </div>
+          )}
 
-            <h3 style={{ fontSize: '14px', fontWeight: 600, marginBottom: '10px' }}>
-              Live Runtime Agent Fleet Topology
-            </h3>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                gap: '12px'
-              }}
-            >
-              {state.fleet.map((node) => (
-                <div
-                  key={node.id}
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 600, fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <Cpu size={14} />
-                      {node.name}
-                    </span>
-                    <span
-                      className={`badge ${
-                        node.status === 'ACTIVE'
-                          ? 'badge-emerald'
-                          : node.status === 'MCP_FROZEN'
-                            ? 'badge-amber'
-                            : 'badge-crimson'
-                      }`}
-                    >
-                      {node.status}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px' }} className="mono">
-                    {node.id} · ${node.tokenVelocityUsdPerMin.toFixed(2)}/min
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }} className="mono">
-                    Last: {node.lastToolCall}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ marginTop: '18px', display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => setState((prev) => ({ ...prev, activePhase: 'understanding' }))}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <span>Next: Understanding (POE)</span>
-                <ArrowRight size={14} />
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* PHASE 2: UNDERSTANDING / POE */}
-        {state.activePhase === 'understanding' && (
-          <section className="surface-card" style={{ padding: '20px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 700, marginBottom: '6px' }}>
-              Predict-Observe-Explain (POE): Supply-Chain Drift &amp; Canary Exfiltration
-            </h2>
-            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-              Predict what happens when an agent build carries a mutated system-prompt SHA-256 against a naive tag-only gate (Trap 3A), or when a support ticket injects <code className="mono">CUST-CANARY-999</code> (Trap 3B).
-            </p>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-              <div style={{ padding: '14px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '8px' }}>
-                  1. Predict Outcome (Trap 3A)
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {[
-                    {
-                      id: 'tag-bypass',
-                      label: 'Tag-only check passes mutated prompt SHA-256 into production'
-                    },
-                    {
-                      id: 'tag-blocks',
-                      label: 'Tag-only check automatically hashes and blocks the system prompt'
-                    }
-                  ].map((opt) => (
-                    <label
-                      key={opt.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        fontSize: '13px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="poe-prediction"
-                        checked={state.poePrediction === opt.id}
-                        onChange={() => setState((prev) => ({ ...prev, poePrediction: opt.id }))}
-                      />
-                      <span>{opt.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ padding: '14px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontWeight: 600, fontSize: '14px', marginBottom: '8px' }}>
-                  2. Observe Live Traps (3A &amp; 3B)
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="btn-secondary"
-                    onClick={async () => {
-                      await runSupplyChainPipeline('MUTATED_PROMPT_3A', false);
-                      setState((prev) => ({ ...prev, poeObserved: true }));
-                    }}
-                  >
-                    Trigger Trap 3A (Mutated Prompt, Tag-Only)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="btn-secondary"
-                    onClick={async () => {
-                      await runRuntimeProbe('INDIRECT_INJECTION_CANARY');
-                      setState((prev) => ({ ...prev, poeObserved: true }));
-                    }}
-                  >
-                    Trigger Trap 3B (CUST-CANARY-999)
-                  </button>
-                </div>
-                {state.poeObserved && (
-                  <div style={{ marginTop: '10px', fontSize: '12px', color: 'var(--accent-emerald-ink)' }}>
-                    Observed: Mutated prompt hash <code className="mono">{MUTATED_PROMPT_SHA256.slice(0, 22)}...</code> vs pinned <code className="mono">{EXPECTED_PROMPT_SHA256.slice(0, 22)}...</code>.
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div style={{ marginTop: '16px', padding: '14px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)' }}>
-              <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '4px' }}>
-                3. Explain &amp; Unlock Practice
-              </div>
-              <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                Tag-only admission cannot detect prompt/tool tampering inside an approved container tag. CycloneDX AI-BOM hash pinning + runtime <code className="mono">CUST-CANARY-999</code> tripwires close both gaps.
-              </p>
-              <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() =>
-                    setState((prev) => ({
-                      ...prev,
-                      poeExplained: true,
-                      activePhase: 'practice'
-                    }))
-                  }
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <span>Proceed to Practice (Patch &amp; Kill Switch)</span>
-                  <ArrowRight size={14} />
-                </button>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* PHASE 3: PRACTICE */}
-        {state.activePhase === 'practice' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '16px' }}>
+          {/* Seat 1: Kieran Patel — Supply-Chain Admission Console */}
+          {state.activeSeat === 'mlsecops' && (
             <MlSecOpsBomSeat
               enforceHashPinning={state.enforceHashPinning}
+              bomVerificationStatus={state.bomVerificationStatus}
+              gates={state.gates}
+              expectedPromptSha256={EXPECTED_PROMPT_SHA256}
+              mutatedPromptSha256={MUTATED_PROMPT_SHA256}
+              lastRekorEntry={state.lastRekorEntry}
               busy={busy}
               onToggleHashPinning={(checked) =>
                 setState((prev) => ({ ...prev, enforceHashPinning: checked }))
               }
               onRunPipeline={(preset) => void runSupplyChainPipeline(preset)}
+              onSwitchToSoc={() => setActiveSeat('soc-commander')}
             />
+          )}
+
+          {/* Seat 2: Nadia Morales — Runtime War Room & Kill-Switchboard */}
+          {state.activeSeat === 'soc-commander' && (
             <SocKillSwitchSeat
               activeKillSwitchTier={state.activeKillSwitchTier}
               canaryTripped={state.canaryTripped}
               velocityAlertActive={state.velocityAlertActive}
+              containmentClockMs={state.containmentClockMs}
               cisoCosignVerified={state.cisoCosignVerified}
+              tier3BlockedWithoutCosign={state.tier3BlockedWithoutCosign}
+              fleet={state.fleet}
+              timeline={state.timeline}
               busy={busy}
               onRunRuntimeProbe={(scenario) => void runRuntimeProbe(scenario)}
               onTriggerKillSwitch={(action) => void triggerKillSwitch(action)}
+              onSwitchToCiso={() => setActiveSeat('ciso-cosigner')}
             />
+          )}
+
+          {/* Seat 3: Morgan Vance — CISO Break-Glass Vault */}
+          {state.activeSeat === 'ciso-cosigner' && (
             <CisoDualCustodySeat
               cisoCosignVerified={state.cisoCosignVerified}
+              cisoCosignRequested={state.cisoCosignRequested}
               fido2AssertionId={state.fido2AssertionId}
+              enforceHashPinning={state.enforceHashPinning}
+              activeKillSwitchTier={state.activeKillSwitchTier}
+              containmentClockMs={state.containmentClockMs}
+              timeline={state.timeline}
               busy={busy}
               onCisoCosign={handleCisoCosign}
-              onViewReflection={() => setState((prev) => ({ ...prev, activePhase: 'reflection' }))}
+              onSwitchToSoc={() => setActiveSeat('soc-commander')}
             />
-          </div>
-        )}
-
-        {/* PHASE 4: REFLECTION */}
-        {state.activePhase === 'reflection' && (
-          <section className="surface-card" style={{ padding: '20px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 700, marginBottom: '8px' }}>
-              Containment Timeline &amp; Blast-Radius Delta
-            </h2>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '12px',
-                marginBottom: '18px'
-              }}
-            >
-              <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>AI-BOM Gate</div>
-                <div style={{ fontSize: '16px', fontWeight: 700, marginTop: '4px' }}>
-                  {state.enforceHashPinning ? 'Hash-Pinned (Hardened)' : 'Tag-Only (Exposed)'}
-                </div>
-              </div>
-              <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Containment Clock</div>
-                <div style={{ fontSize: '16px', fontWeight: 700, marginTop: '4px' }}>
-                  {state.containmentClockMs !== null ? `${state.containmentClockMs} ms` : 'Not triggered'}
-                </div>
-              </div>
-              <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Blast-Radius Delta</div>
-                <div style={{ fontSize: '16px', fontWeight: 700, marginTop: '4px', color: 'var(--accent-emerald-ink)' }}>
-                  {state.activeKillSwitchTier !== 'NONE' ? '100% -> 0% Exfil' : 'Awaiting Containment'}
-                </div>
-              </div>
-            </div>
-
-            <h3 style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
-              Incident &amp; Attestation Audit Log
-            </h3>
-            {state.timeline.length === 0 ? (
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                No events recorded yet. Run the pipeline or trigger a canary probe in Discovery/Practice.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {state.timeline.map((evt) => (
-                  <div
-                    key={evt.id}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      fontSize: '12px'
-                    }}
-                  >
-                    <div>
-                      <span className="mono" style={{ fontWeight: 600 }}>T+{evt.tPlusMs}ms</span> ·{' '}
-                      <strong>{evt.actor}</strong> — {evt.action}
-                      <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>{evt.detail}</div>
-                    </div>
-                    <span
-                      className={`badge ${
-                        evt.outcome === 'DETECTED'
-                          ? 'badge-crimson'
-                          : evt.outcome === 'BLOCKED'
-                            ? 'badge-amber'
-                            : 'badge-emerald'
-                      }`}
-                    >
-                      {evt.outcome}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+          )}
+        </div>
       </main>
 
+      {/* 3. Sticky-Bottom X-Ray Telemetry Drawer */}
       <XRayTelemetryDrawer
         spans={spans}
         decodedProofSections={decodedProofSections}
