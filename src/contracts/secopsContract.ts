@@ -1,5 +1,7 @@
 export type SecOpsSeatId = 'mlsecops' | 'soc-commander' | 'ciso-cosigner';
 
+export type SecOpsLabMode = 'sandbox' | 'live';
+
 export type CognitivePhase = 'discovery' | 'understanding' | 'practice' | 'reflection';
 
 export type GateStatus = 'WAITING' | 'CHECKING' | 'PASS' | 'BLOCK';
@@ -61,6 +63,7 @@ export interface DeployedBuildInfo {
 
 export interface SecOpsResilienceState {
   sessionId: string;
+  labMode: SecOpsLabMode;
   activeSeat: SecOpsSeatId;
   activePhase: CognitivePhase;
   selectedPrNumber: PullRequestNumber;

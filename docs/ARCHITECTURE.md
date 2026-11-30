@@ -8,38 +8,43 @@ Standalone Model 1 lab served at `https://lab.0trust.dev/secops-resilience` via 
 
 ```mermaid
 flowchart LR
-    Visitor["Visitor Browser (https://lab.0trust.dev/secops-resilience)"]
+    Visitor["Visitor Browser (https://lab.0trust.dev/secops-resilience · Sandbox | Live GCP)"]
     Router["Cloudflare Worker: 0trust-lab-router (Injects X-Lab-Router-Secret + X-Forwarded-Host)"]
     Pages["Cloudflare Pages (Static dist/ SPA only)"]
     CloudRun["GCP Cloud Run: 0trust-lab-secops-resilience (Node 22 + Hono · /healthz + /api/secops-resilience/*)"]
     Firestore["GCP Firestore Native (kv_state · secops-resilience:<key> · synchronous expireAt TTL)"]
+    VertexAI["GCP Vertex AI (gemini-2.5-flash-lite via ADC roles/aiplatform.user)"]
+    GcpIam["GCP IAM API (disable/enable disposable AGENT_RUNTIME_SA_EMAIL)"]
 
     Visitor --> Router
     Router -->|"Static SPA"| Pages
     Router -->|"/api/secops-resilience/* + X-Lab-Router-Secret"| CloudRun
     CloudRun <--> Firestore
+    CloudRun -->|"Live mode /canary-probe"| VertexAI
+    CloudRun -->|"Live mode TIER_2_IAM_DENY / RESET"| GcpIam
 ```
 
 ## Components & Contracts
 
 1. **Persona Seats (3) & Immersive Enterprise Consoles (`src/pages/SecOpsResiliencePage.tsx` + `src/components/secops-resilience/`)**:
+   - **Execution Mode Toggle (`Sandbox` | `Live (GCP)`)**: Defaults to `Sandbox` (`$0.00/visitor` deterministic simulation). Switching to `Live (GCP)` passes `mode: 'live'` to `/canary-probe` and `/kill-switch` so runtime probes invoke Vertex AI Gemini and Tier-2 / Reset toggle the disposable sandbox SA via GCP IAM (falling back cleanly to Sandbox if unconfigured).
    - `LabFlowModal.tsx`: Interactive single-fold 3-swimlane SVG workflow modal (with backdrop scroll on compact viewports) triggered from `LabLeaseGuard` and the `Lab Flow` header button.
    - `mlsecops` (**Kieran Patel** — `MlSecOpsBomSeat.tsx`): GitHub PR Queue (`PR #418` drifted vs `PR #419` attested) with System Prompt Diff, 5-Gate CI/CD Pipeline + console logs, and Branch Protection hash-pinning ruleset that promotes `deployedBuild` to runtime.
    - `soc-commander` (**Nadia Morales** — `SocKillSwitchSeat.tsx`): LLM Runtime Observability & Kill-Switchboard displaying Kieran's `deployedBuild`, LLM→MCP tool-call trace, realistic support ticket dispatch (`Order Status Ticket (ORD-8821)`, `Audit Dump Ticket`, `Bulk Refund Ticket`), runaway velocity guards (`>$50/min`), and the 3-Tier Kill Switchboard (disabled while the agent is healthy, activating on incident detection).
    - `ciso-cosigner` (**Morgan Vance** — `CisoDualCustodySeat.tsx`): Hardware Break-Glass Approval Vault using in-browser WebCrypto ECDSA P-256 dual-custody co-signing required for Tier 3 Global Fleet Circuit Breaker.
 
 2. **Cloud Run API Endpoints (`server/app.ts` → synced `server/runtime.ts`, wrapping `functions/api/secops-resilience/`)**:
-   - `server/app.ts` is a thin lab-specific route wrapper calling `createBaseLabApp` from the canonical synced `server/runtime.ts` (synced from `0trust.dev/templates/lab-runtime/` alongside `server/kvAdapter.ts`, `server/origin.ts`, `server/index.ts`, and the canonical multi-stage `Dockerfile`).
+   - `server/app.ts` is a thin lab-specific route wrapper calling `createBaseLabApp` from the canonical synced `server/runtime.ts` (synced from `0trust.dev/templates/lab-runtime/` alongside `server/kvAdapter.ts`, `server/origin.ts`, `server/index.ts`, and the canonical multi-stage `Dockerfile`) and wiring `GCP_PROJECT_ID`, `GCP_REGION`, `VERTEX_MODEL`, and `AGENT_RUNTIME_SA_EMAIL`.
    - `GET /healthz`: Unauthenticated Cloud Run startup/liveness probe returning `200 { ok: true, lab: 'secops-resilience' }`.
    - `POST /api/secops-resilience/verify-bom`: Evaluates CycloneDX AI-BOM hashes and Cosign OIDC attestation; fails closed (`403 AI_BOM_HASH_MISMATCH`) on unverified prompt drift (`PR #418`) when hash pinning is enabled.
-   - `POST /api/secops-resilience/canary-probe`: Detects `CUST-CANARY-999` exfiltration (`Audit Dump Ticket`), DLP-001..003 violations, and `>$50/min` runaway cost loops (`Bulk Refund Ticket`) with `423 CANARY_TRIPWIRE_TRIGGERED`.
-   - `POST /api/secops-resilience/kill-switch`: Executes `TIER_1_MCP_FREEZE`, `TIER_2_IAM_DENY` (AWS IAM `Deny *`), `TIER_3_GLOBAL_BREAKER` (fails closed `403 DUAL_CUSTODY_REQUIRED` without CISO FIDO2 assertion), and `RESET`.
+   - `POST /api/secops-resilience/canary-probe`: Detects `CUST-CANARY-999` exfiltration (`Audit Dump Ticket`), DLP-001..003 violations, and `>$50/min` runaway cost loops (`Bulk Refund Ticket`) with `423 CANARY_TRIPWIRE_TRIGGERED`. When `mode === 'live'` and `GCP_PROJECT_ID` + `GCP_REGION` are configured, invokes Vertex AI (`VERTEX_MODEL`, default `gemini-2.5-flash-lite`) via Cloud Run ADC (`sa-lab-secops-resilience`, `roles/aiplatform.user`) and evaluates the model's `functionCall` response, falling back cleanly to sandbox mode if unconfigured.
+   - `POST /api/secops-resilience/kill-switch`: Executes `TIER_1_MCP_FREEZE` (kept in Cloud Run / Firestore), `TIER_2_IAM_DENY` (calls GCP IAM `projects.serviceAccounts.disable` on `AGENT_RUNTIME_SA_EMAIL` in `live` mode via scoped `roles/iam.serviceAccountAdmin`), `TIER_3_GLOBAL_BREAKER` (fails closed `403 DUAL_CUSTODY_REQUIRED` without CISO FIDO2 assertion), and `RESET` (calls `projects.serviceAccounts.enable` in `live` mode).
 
 3. **Security, State & Observability**:
    - **Direct Origin Blocking (`server/runtime.ts`)**: All `/api/*` requests fail closed with `403 FORBIDDEN_DIRECT_ORIGIN` when `LAB_ROUTER_SECRET` is missing in production or when `X-Lab-Router-Secret` fails SHA-256 digest `crypto.timingSafeEqual` verification; `server/index.ts` enforces bounded OTLP flush and `closeIdleConnections()` on shutdown, while `server/origin.ts` restricts localhost origin fallback to dev mode.
    - **Firestore Native State (`server/kvAdapter.ts`)**: Session-scoped `kv_state` documents (`secops-resilience:<encodedKey>`, `1h TTL`) with synchronous `expireAt?.toMillis()` expiry guard (`<= Date.now()`) and local `MemoryKvAdapter` fallback in `npm run dev` (Vite `:5178` proxying `/api` to `127.0.0.1:8080`, zero GCP/Wrangler credentials required).
    - **Observability (`functions/api/_middleware.ts` + `_telemetry.ts`)**: Injects W3C `traceparent`, `X-Edge-Latency-Ms`, and `_telemetry` spans into JSON responses for `XRayTelemetryDrawer`, while handling null-body/error telemetry, stripping sensitive headers, redacting auth tokens/JWT signatures in `_telemetry.ts`, and never exposing `X-Lab-Router-Secret` or `OTLP_AUTH_HEADER`.
-   - **Infrastructure (`infra/terraform`)**: Composes `managed-infrastructure//modules/cloudflare-pages-lab?ref=v1.0.0` (static SPA) and `managed-infrastructure//modules/cloud-run-lab?ref=v1.0.0` (Cloud Run v2, least-privilege runtime SA, Secret Manager mounts), with all `c2pig/managed-infrastructure` module sources pinned to immutable release tag `?ref=v1.0.0` (never floating `?ref=main`). Remote state is declared in `infra/terraform/backend.tf` (`backend "gcs"`, bucket `0trust-dev-tfstate`, prefix `labs/secops-resilience`); local `*.tfstate*` and `.terraform/` are gitignored. Operators migrating from local state should provision the GCS state bucket once (Uniform Bucket-Level Access, versioning enabled, `public_access_prevention = "enforced"`) and run `terraform init -migrate-state`.
+   - **Infrastructure (`infra/terraform`)**: Composes `managed-infrastructure//modules/cloudflare-pages-lab?ref=v1.0.0` (static SPA) and `managed-infrastructure//modules/cloud-run-lab?ref=v1.1.0` (Cloud Run v2, least-privilege runtime SA, `enable_vertex_ai = true`, `enable_quarantine_target_sa = true`, `GCP_PROJECT_ID`/`GCP_REGION`/`VERTEX_MODEL`/`AGENT_RUNTIME_SA_EMAIL` env vars, Secret Manager mounts), with all `c2pig/managed-infrastructure` module sources pinned to immutable release tags (never floating `?ref=main`). Remote state is declared in `infra/terraform/backend.tf` (`backend "gcs"`, bucket `0trust-dev-tfstate`, prefix `labs/secops-resilience`); local `*.tfstate*` and `.terraform/` are gitignored. Operators migrating from local state should provision the GCS state bucket once (Uniform Bucket-Level Access, versioning enabled, `public_access_prevention = "enforced"`) and run `terraform init -migrate-state`.
    - **Grafana Cloud Observability (OTLP `/v1/traces` + `/v1/logs`)**: `functions/api/_middleware.ts`, `functions/api/_telemetry.ts`, and `server/runtime.ts` export non-blocking OTLP/HTTP `/v1/traces` and `/v1/logs` spans via `waitUntil` with `OTEL_SERVICE_NAME=zerotrust-lab-secops-resilience` (resolved via `resolveServiceName(env)`), W3C `traceparent` 2-hop correlation (`0trust-lab-router` → `zerotrust-lab-secops-resilience`), pathname-only `http.target`, and `0trust.redaction_applied` JWT signature redaction. `OTLP_AUTH_HEADER` is mounted from GCP Secret Manager secret `grafana-otlp-auth-header`, and `XRayTelemetryDrawer.tsx` includes the `"Global Live Dashboard ↗"` link to `https://0trust.dev/observability`.
 
 ---
