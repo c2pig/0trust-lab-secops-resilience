@@ -18,6 +18,28 @@ export interface PrDiffLine {
   text: string;
 }
 
+export interface GitHubJobRun {
+  id: number;
+  name: string;
+  status: 'queued' | 'in_progress' | 'completed';
+  conclusion: 'success' | 'failure' | 'skipped' | 'cancelled' | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  durationSec?: number | null;
+  htmlUrl?: string;
+}
+
+export interface GitHubWorkflowRunSummary {
+  runId: number;
+  runNumber: number;
+  workflowName: string;
+  status: 'queued' | 'in_progress' | 'completed';
+  conclusion: 'success' | 'failure' | 'skipped' | 'cancelled' | null;
+  htmlUrl: string;
+  updatedAt: string;
+  jobs: GitHubJobRun[];
+}
+
 export interface PrCandidateItem {
   prNumber: number;
   title: string;
@@ -31,6 +53,7 @@ export interface PrCandidateItem {
   htmlUrl?: string;
   rekorUuid?: string;
   rekorLogIndex?: number;
+  githubRun?: GitHubWorkflowRunSummary | null;
   promptDiff: PrDiffLine[];
 }
 
@@ -131,19 +154,48 @@ interface GitHubPullFile {
   patch?: string;
 }
 
-async function fetchGitHubJson<T>(
+interface GitHubActionsRunsResponse {
+  workflow_runs?: Array<{
+    id: number;
+    run_number: number;
+    name?: string;
+    status: 'queued' | 'in_progress' | 'completed';
+    conclusion: 'success' | 'failure' | 'skipped' | 'cancelled' | null;
+    html_url: string;
+    updated_at: string;
+  }>;
+}
+
+interface GitHubActionsJobsResponse {
+  jobs?: Array<{
+    id: number;
+    name: string;
+    status: 'queued' | 'in_progress' | 'completed';
+    conclusion: 'success' | 'failure' | 'skipped' | 'cancelled' | null;
+    started_at?: string | null;
+    completed_at?: string | null;
+    html_url?: string;
+  }>;
+}
+
+export async function fetchGitHubJson<T>(
   fetchImpl: typeof fetch,
-  url: string
+  url: string,
+  githubToken?: string
 ): Promise<T | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GITHUB_FETCH_TIMEOUT_MS);
   try {
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': '0trust-lab-secops-resilience'
+    };
+    if (githubToken) {
+      headers.Authorization = `Bearer ${githubToken}`;
+    }
     const res = await fetchImpl(url, {
       method: 'GET',
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': '0trust-lab-secops-resilience'
-      },
+      headers,
       signal: controller.signal
     });
     if (!res.ok) return null;
@@ -153,6 +205,58 @@ async function fetchGitHubJson<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function fetchLatestWorkflowRunForBranch(
+  fetchImpl: typeof fetch,
+  branch: string,
+  githubToken?: string
+): Promise<GitHubWorkflowRunSummary | null> {
+  const runsRes = await fetchGitHubJson<GitHubActionsRunsResponse>(
+    fetchImpl,
+    `https://api.github.com/repos/${GITHUB_SAMPLE_REPO}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=5`,
+    githubToken
+  );
+  const runs = runsRes?.workflow_runs;
+  if (!runs || runs.length === 0) return null;
+
+  const preferred =
+    runs.find((r) => (r.name || '').includes('DAG')) ?? runs[0];
+  const jobsRes = await fetchGitHubJson<GitHubActionsJobsResponse>(
+    fetchImpl,
+    `https://api.github.com/repos/${GITHUB_SAMPLE_REPO}/actions/runs/${preferred.id}/jobs`,
+    githubToken
+  );
+  const jobs: GitHubJobRun[] = (jobsRes?.jobs ?? []).map((j) => {
+    let durationSec: number | null = null;
+    if (j.started_at && j.completed_at) {
+      const diffMs = Date.parse(j.completed_at) - Date.parse(j.started_at);
+      if (Number.isFinite(diffMs) && diffMs >= 0) {
+        durationSec = Math.max(1, Math.round(diffMs / 1000));
+      }
+    }
+    return {
+      id: j.id,
+      name: j.name,
+      status: j.status,
+      conclusion: j.conclusion,
+      startedAt: j.started_at ?? null,
+      completedAt: j.completed_at ?? null,
+      durationSec,
+      htmlUrl: j.html_url
+    };
+  });
+
+  return {
+    runId: preferred.id,
+    runNumber: preferred.run_number,
+    workflowName: preferred.name || 'AI-BOM & Sigstore Cosign DAG',
+    status: preferred.status,
+    conclusion: preferred.conclusion,
+    htmlUrl: preferred.html_url,
+    updatedAt: preferred.updated_at,
+    jobs
+  };
 }
 
 export async function onRequestGet(context: {
@@ -199,9 +303,11 @@ export async function onRequestGet(context: {
 
   // 3. Live read-only GitHub API lookup
   const fetchImpl = context.env.FETCH_IMPL ?? globalThis.fetch;
+  const githubToken = context.env.GITHUB_TOKEN;
   const pulls = await fetchGitHubJson<GitHubPullSummary[]>(
     fetchImpl,
-    `https://api.github.com/repos/${GITHUB_SAMPLE_REPO}/pulls?state=open&per_page=10`
+    `https://api.github.com/repos/${GITHUB_SAMPLE_REPO}/pulls?state=open&per_page=10`,
+    githubToken
   );
 
   if (!pulls || !Array.isArray(pulls) || pulls.length === 0) {
@@ -219,16 +325,20 @@ export async function onRequestGet(context: {
   const candidates: PrCandidateItem[] = [];
 
   for (const pr of sortedPulls) {
-    const files = await fetchGitHubJson<GitHubPullFile[]>(
-      fetchImpl,
-      `https://api.github.com/repos/${GITHUB_SAMPLE_REPO}/pulls/${pr.number}/files`
-    );
+    const branch = pr.head?.ref || `pr-${pr.number}`;
+    const [files, githubRun] = await Promise.all([
+      fetchGitHubJson<GitHubPullFile[]>(
+        fetchImpl,
+        `https://api.github.com/repos/${GITHUB_SAMPLE_REPO}/pulls/${pr.number}/files`,
+        githubToken
+      ),
+      fetchLatestWorkflowRunForBranch(fetchImpl, branch, githubToken)
+    ]);
 
     const promptFile =
       files?.find((f) => f.filename === 'prompts/erp-support-system.yaml') ||
       files?.find((f) => Boolean(f.patch));
     const patch = promptFile?.patch || '';
-    const branch = pr.head?.ref || `pr-${pr.number}`;
     const isDrifted =
       patch.includes('CUST-CANARY-999') ||
       patch.includes('unlimited_recursive_tool_loop') ||
@@ -256,6 +366,7 @@ export async function onRequestGet(context: {
       htmlUrl: pr.html_url,
       rekorUuid: isDrifted ? undefined : DEFAULT_REKOR_UUID,
       rekorLogIndex: isDrifted ? undefined : DEFAULT_REKOR_LOG_INDEX,
+      githubRun,
       promptDiff: parsedDiff.length > 0 ? parsedDiff : fallbackDiff
     });
   }

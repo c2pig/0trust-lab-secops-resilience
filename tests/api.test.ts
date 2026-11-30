@@ -11,6 +11,8 @@ import {
   clearPrCacheForTest,
   onRequestGet as prsGet
 } from '../functions/api/secops-resilience/prs';
+import { onRequestGet as pipelineRunsGet } from '../functions/api/secops-resilience/pipeline-runs';
+import { onRequestPost as createPrPost } from '../functions/api/secops-resilience/create-pr';
 import { onRequestPost as canaryProbePost } from '../functions/api/secops-resilience/canary-probe';
 import { onRequestPost as killSwitchPost } from '../functions/api/secops-resilience/kill-switch';
 import { MemoryKvAdapter } from '../server/kvAdapter';
@@ -637,6 +639,83 @@ describe('Lab 3 API Routes — AI-BOM, Canary Tripwire, 3-Tier Kill Switch & Ses
       };
       assert.equal(fallbackData.rekor_entry.source, 'rekor-fallback');
       assert.equal(fallbackData.rekor_entry.logIndex, 148920412);
+    });
+  });
+
+  describe('GET /api/secops-resilience/pipeline-runs & POST /api/secops-resilience/create-pr', () => {
+    it('fetches GitHub Actions DAG run and job durations for a PR branch', async () => {
+      const mockFetch: typeof fetch = async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/actions/runs?')) {
+          return new Response(
+            JSON.stringify({
+              workflow_runs: [
+                {
+                  id: 99001,
+                  run_number: 12,
+                  name: 'AI-BOM & Sigstore Cosign DAG',
+                  status: 'completed',
+                  conclusion: 'success',
+                  html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/actions/runs/99001',
+                  updated_at: '2026-11-30T10:25:00Z'
+                }
+              ]
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.includes('/actions/runs/99001/jobs')) {
+          return new Response(
+            JSON.stringify({
+              jobs: [
+                {
+                  id: 1,
+                  name: '1. Signed Commit',
+                  status: 'completed',
+                  conclusion: 'success',
+                  started_at: '2026-11-30T10:25:00Z',
+                  completed_at: '2026-11-30T10:25:04Z',
+                  html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/actions/runs/99001/job/1'
+                }
+              ]
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      };
+
+      const res = await pipelineRunsGet({
+        request: new Request(
+          'https://lab.0trust.dev/api/secops-resilience/pipeline-runs?branch=release/q4-attested-v142'
+        ),
+        env: { FETCH_IMPL: mockFetch }
+      });
+      assert.equal(res.status, 200);
+      const data = (await res.json()) as {
+        source: string;
+        githubRun: { runId: number; jobs: Array<{ name: string; durationSec: number }> };
+      };
+      assert.equal(data.source, 'github-live');
+      assert.equal(data.githubRun.runId, 99001);
+      assert.equal(data.githubRun.jobs[0].durationSec, 4);
+    });
+
+    it('creates sandbox PR candidate when GITHUB_TOKEN is not configured', async () => {
+      const res = await createPrPost({
+        request: makePostRequest('/api/secops-resilience/create-pr', {
+          preset: 'MUTATED_PROMPT_3A'
+        }),
+        env: {}
+      });
+      assert.equal(res.status, 200);
+      const data = (await res.json()) as {
+        mode: string;
+        pr: { prNumber: number; preset: string };
+      };
+      assert.equal(data.mode, 'sandbox-ephemeral');
+      assert.equal(data.pr.preset, 'MUTATED_PROMPT_3A');
+      assert.ok(data.pr.prNumber >= 500);
     });
   });
 });

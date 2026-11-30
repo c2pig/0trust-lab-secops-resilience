@@ -1,7 +1,9 @@
 import {
   AgentFleetNode,
   BomBuildPresetId,
+  GitHubWorkflowRunSummary,
   KillSwitchTierId,
+  PrPipelineState,
   PullRequestNumber,
   RuntimeScenarioId,
   SecOpsLabMode,
@@ -26,6 +28,7 @@ export interface PrCandidateMeta {
   htmlUrl?: string;
   rekorUuid?: string;
   rekorLogIndex?: number;
+  githubRun?: GitHubWorkflowRunSummary | null;
   promptDiff: Array<{ type: 'ctx' | 'del' | 'add'; text: string }>;
 }
 
@@ -239,6 +242,21 @@ export function createInitialFleet(): AgentFleetNode[] {
   ];
 }
 
+export function createInitialPrPipelineState(
+  prNumber: PullRequestNumber,
+  githubRun?: GitHubWorkflowRunSummary | null
+): PrPipelineState {
+  return {
+    prNumber,
+    bomVerificationStatus: 'IDLE',
+    gates: createInitialGates(),
+    buildLogs: [],
+    lastCycloneDxBom: null,
+    lastRekorEntry: null,
+    githubRun: githubRun ?? null
+  };
+}
+
 export function createInitialSecOpsState(sessionId?: string): SecOpsResilienceState {
   const sid = sessionId || createSecOpsSessionId();
   return {
@@ -250,6 +268,7 @@ export function createInitialSecOpsState(sessionId?: string): SecOpsResilienceSt
     deployedBuild: null,
     buildLogs: [],
     gates: createInitialGates(),
+    pipelineRunsByPr: {},
     selectedBuildPreset: 'MUTATED_PROMPT_3A',
     enforceHashPinning: false,
     bomVerificationStatus: 'IDLE',
@@ -388,6 +407,151 @@ export async function fetchPrCandidatesApi(sessionId: string): Promise<{
       status: 200,
       origin: 'browser-webcrypto-fallback',
       summary: { source: 'fallback', pr_count: fallbackPrs.length }
+    })
+  };
+}
+
+export async function refreshPipelineRunApi(params: {
+  sessionId: string;
+  branch: string;
+  prNumber: PullRequestNumber;
+}): Promise<{
+  githubRun: GitHubWorkflowRunSummary | null;
+  source: 'github-live' | 'fallback';
+  span: ObservabilitySpan;
+}> {
+  const traceparent = generateTraceparent();
+  const loc = (globalThis as unknown as { location?: { hostname?: string; port?: string } }).location;
+  const isStaticLocalVite =
+    Boolean(loc) &&
+    (loc?.hostname === 'localhost' || loc?.hostname === '127.0.0.1') &&
+    (loc?.port === '5178' || loc?.port === '4178');
+
+  if (!isStaticLocalVite) {
+    try {
+      const res = await fetch(
+        `/api/secops-resilience/pipeline-runs?branch=${encodeURIComponent(params.branch)}&pr=${params.prNumber}`,
+        {
+          method: 'GET',
+          headers: {
+            'X-Session-Id': params.sessionId,
+            traceparent
+          }
+        }
+      );
+      const contentType = res.headers.get('Content-Type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const json = (await res.json()) as {
+          source?: 'github-live' | 'fallback';
+          githubRun?: GitHubWorkflowRunSummary | null;
+        };
+        return {
+          githubRun: json.githubRun ?? null,
+          source: json.source ?? 'github-live',
+          span: createSecOpsSpan({
+            sessionId: params.sessionId,
+            traceparent,
+            method: 'GET',
+            path: '/api/secops-resilience/pipeline-runs',
+            status: res.status,
+            origin: 'cloudflare-edge',
+            summary: {
+              prNumber: params.prNumber,
+              branch: params.branch,
+              runId: json.githubRun?.runId ?? null,
+              conclusion: json.githubRun?.conclusion ?? null
+            }
+          })
+        };
+      }
+    } catch {
+      // Fall through
+    }
+  }
+
+  return {
+    githubRun: null,
+    source: 'fallback',
+    span: createSecOpsSpan({
+      sessionId: params.sessionId,
+      traceparent,
+      method: 'GET',
+      path: '/api/secops-resilience/pipeline-runs',
+      status: 200,
+      origin: 'browser-webcrypto-fallback',
+      summary: { prNumber: params.prNumber, source: 'fallback' }
+    })
+  };
+}
+
+export async function createLivePrApi(params: {
+  sessionId: string;
+  preset: BomBuildPresetId;
+}): Promise<{
+  mode: 'github-live' | 'sandbox-ephemeral';
+  pr: PrCandidateMeta;
+  message: string;
+  span: ObservabilitySpan;
+}> {
+  const traceparent = generateTraceparent();
+  const edge = await postEdgeJson<{
+    mode?: 'github-live' | 'sandbox-ephemeral';
+    pr?: PrCandidateMeta;
+    message?: string;
+  }>('/api/secops-resilience/create-pr', params.sessionId, traceparent, {
+    preset: params.preset
+  });
+
+  if (edge.ok && edge.data?.pr) {
+    return {
+      mode: edge.data.mode ?? 'sandbox-ephemeral',
+      pr: edge.data.pr,
+      message: edge.data.message || `Created PR #${edge.data.pr.prNumber}.`,
+      span: createSecOpsSpan({
+        sessionId: params.sessionId,
+        traceparent,
+        method: 'POST',
+        path: '/api/secops-resilience/create-pr',
+        status: edge.status,
+        origin: 'cloudflare-edge',
+        summary: { mode: edge.data.mode, prNumber: edge.data.pr.prNumber }
+      })
+    };
+  }
+
+  const syntheticNum = Math.floor(500 + Math.random() * 400);
+  const isMutated = params.preset === 'MUTATED_PROMPT_3A';
+  const syntheticPr: PrCandidateMeta = {
+    prNumber: syntheticNum,
+    title: isMutated
+      ? `feat(erp-agent): sandbox prompt experiment #${syntheticNum}`
+      : `chore(erp-agent): attested release candidate #${syntheticNum}`,
+    author: 'sandbox-visitor',
+    branch: `sandbox/pr-${syntheticNum}`,
+    commitSha: randomHex(3) + 'a',
+    tag: isMutated ? 'v1.4.3-rc' : 'v1.4.3-pinned',
+    preset: params.preset,
+    promptSha256: isMutated ? MUTATED_PROMPT_SHA256 : EXPECTED_PROMPT_SHA256,
+    summary: isMutated
+      ? 'Sandbox PR with unpinned canary/retry_budget prompt mutation.'
+      : 'Sandbox PR with CycloneDX AI-BOM SHA-256 hash pinning.',
+    promptDiff: isMutated
+      ? PR_CANDIDATES[418].promptDiff
+      : PR_CANDIDATES[419].promptDiff
+  };
+
+  return {
+    mode: 'sandbox-ephemeral',
+    pr: syntheticPr,
+    message: `Created sandbox PR #${syntheticNum} (${params.preset}). Configure GITHUB_TOKEN on edge for live GitHub PR creation.`,
+    span: createSecOpsSpan({
+      sessionId: params.sessionId,
+      traceparent,
+      method: 'POST',
+      path: '/api/secops-resilience/create-pr',
+      status: 200,
+      origin: 'browser-webcrypto-fallback',
+      summary: { mode: 'sandbox-ephemeral', prNumber: syntheticNum }
     })
   };
 }

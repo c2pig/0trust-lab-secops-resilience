@@ -6,6 +6,7 @@ import {
   GitBranch,
   GitPullRequest,
   Play,
+  Plus,
   Settings,
   ShieldCheck,
   Terminal
@@ -13,11 +14,13 @@ import {
 import {
   BomBuildPresetId,
   DeployedBuildInfo,
+  GitHubWorkflowRunSummary,
+  PrPipelineState,
   PullRequestNumber,
   SupplyChainGate
 } from '../../contracts/secopsContract';
 import { PR_CANDIDATES, type PrCandidateMeta } from '../../engine/secopsResilienceEngine';
-import { getGateBadgeMeta } from '../../engine/secopsResilienceSelectors';
+import { PipelineDag } from './PipelineDag';
 
 export interface MlSecOpsBomSeatProps {
   selectedPrNumber: PullRequestNumber;
@@ -29,12 +32,17 @@ export interface MlSecOpsBomSeatProps {
   bomVerificationStatus: 'IDLE' | 'AI_BOM_ATTESTED' | 'AI_BOM_HASH_MISMATCH' | 'AI_BOM_TAG_ONLY_BYPASS';
   gates: SupplyChainGate[];
   buildLogs: string[];
+  pipelineRunsByPr?: Record<PullRequestNumber, PrPipelineState>;
   expectedPromptSha256: string;
   lastRekorEntry: Record<string, unknown> | null;
   busy: boolean;
+  refreshingRun?: boolean;
+  creatingPr?: boolean;
   onSelectPr: (pr: PullRequestNumber) => void;
   onToggleHashPinning: (checked: boolean) => void;
   onRunPipeline: (preset: BomBuildPresetId, prNumber: PullRequestNumber) => void;
+  onRefreshRun?: (prNumber: PullRequestNumber) => void;
+  onCreatePr?: (preset: BomBuildPresetId) => void;
   onSwitchToSoc: () => void;
 }
 
@@ -50,17 +58,25 @@ export function MlSecOpsBomSeat({
   bomVerificationStatus,
   gates,
   buildLogs,
+  pipelineRunsByPr,
   expectedPromptSha256,
   lastRekorEntry,
   busy,
+  refreshingRun = false,
+  creatingPr = false,
   onSelectPr,
   onToggleHashPinning,
   onRunPipeline,
+  onRefreshRun,
+  onCreatePr,
   onSwitchToSoc
 }: MlSecOpsBomSeatProps): React.ReactElement {
   const [activeTab, setActiveTab] = useState<PrTab>('diff');
   const prList = prCandidates && prCandidates.length > 0 ? prCandidates : Object.values(PR_CANDIDATES);
   const pr = prList.find((item) => item.prNumber === selectedPrNumber) ?? prList[0];
+  const activePrPipeline = pipelineRunsByPr?.[pr.prNumber];
+  const activeGithubRun: GitHubWorkflowRunSummary | null | undefined =
+    activePrPipeline?.githubRun ?? pr.githubRun;
 
   const isBlocked3A = bomVerificationStatus === 'AI_BOM_HASH_MISMATCH';
   const isBypassed = bomVerificationStatus === 'AI_BOM_TAG_ONLY_BYPASS';
@@ -71,7 +87,7 @@ export function MlSecOpsBomSeat({
     : isBypassed
       ? { label: 'Unverified Prompt Live', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
       : isAttested
-        ? { label: 'PR #419 Live (Verified)', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
+        ? { label: `PR #${deployedBuild?.prNumber ?? pr.prNumber} Live (Verified)`, bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
         : enforceHashPinning
           ? { label: 'Hash Pinning: ON', bg: '#1e3a8a', fg: '#93c5fd', border: '#1d4ed8' }
           : { label: 'Hash Pinning: OFF', bg: '#451a03', fg: '#fcd34d', border: '#92400e' };
@@ -265,9 +281,11 @@ export function MlSecOpsBomSeat({
             {prList.map((item) => {
               const num = item.prNumber;
               const selected = selectedPrNumber === num;
-              const isDriftedCandidate = item.preset === 'MUTATED_PROMPT_3A';
+              const prPipeline = pipelineRunsByPr?.[num];
+              const prBlocked = prPipeline?.bomVerificationStatus === 'AI_BOM_HASH_MISMATCH';
               const isDriftedDeployed = deployedBuild?.prNumber === num && deployedBuild.status === 'DRIFTED_BYPASS';
               const isAttestedDeployed = deployedBuild?.prNumber === num && deployedBuild.status === 'ATTESTED';
+              const ghaConclusion = (prPipeline?.githubRun ?? item.githubRun)?.conclusion;
               return (
                 <button
                   key={num}
@@ -296,18 +314,26 @@ export function MlSecOpsBomSeat({
                           ? 'badge-amber'
                           : isAttestedDeployed
                             ? 'badge-emerald'
-                            : isDriftedCandidate && isBlocked3A
+                            : prBlocked
                               ? 'badge-crimson'
-                              : ''
+                              : ghaConclusion === 'success'
+                                ? 'badge-emerald'
+                                : ghaConclusion === 'failure'
+                                  ? 'badge-crimson'
+                                  : ''
                       }`}
                     >
                       {isDriftedDeployed
                         ? 'Deployed (Drift)'
                         : isAttestedDeployed
                           ? 'Deployed'
-                          : isDriftedCandidate && isBlocked3A
+                          : prBlocked
                             ? 'Blocked'
-                            : item.tag}
+                            : ghaConclusion === 'success'
+                              ? 'GHA Passed'
+                              : ghaConclusion === 'failure'
+                                ? 'GHA Failed'
+                                : item.tag}
                     </span>
                   </div>
                   <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -320,6 +346,38 @@ export function MlSecOpsBomSeat({
               );
             })}
           </div>
+          {onCreatePr && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderTop: '1px solid var(--border-subtle)',
+                display: 'flex',
+                gap: '6px',
+                flexWrap: 'wrap'
+              }}
+            >
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={creatingPr}
+                onClick={() => onCreatePr('MUTATED_PROMPT_3A')}
+                style={{ flex: 1, justifyContent: 'center' }}
+              >
+                <Plus size={12} />
+                <span>{creatingPr ? 'Opening…' : 'New Mutated PR'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={creatingPr}
+                onClick={() => onCreatePr('VERIFIED_PINNED')}
+                style={{ flex: 1, justifyContent: 'center' }}
+              >
+                <Plus size={12} />
+                <span>{creatingPr ? 'Opening…' : 'New Pinned PR'}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Right: Active PR Console */}
@@ -516,36 +574,13 @@ export function MlSecOpsBomSeat({
 
             {activeTab === 'pipeline' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))',
-                    gap: '10px'
-                  }}
-                >
-                  {gates.map((gate) => {
-                    const badge = getGateBadgeMeta(gate.status);
-                    return (
-                      <div
-                        key={gate.id}
-                        style={{
-                          padding: '10px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          backgroundColor: 'var(--bg-canvas)'
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
-                          <span style={{ fontWeight: 700, fontSize: '12px' }}>{gate.label}</span>
-                          <span className={`badge ${badge.className}`}>{badge.label}</span>
-                        </div>
-                        <div className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {gate.detail}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <PipelineDag
+                  gates={gates}
+                  bomVerificationStatus={bomVerificationStatus}
+                  githubRun={activeGithubRun}
+                  refreshingRun={refreshingRun}
+                  onRefreshRun={onRefreshRun ? () => onRefreshRun(pr.prNumber) : undefined}
+                />
 
                 {/* Build Console Output */}
                 <div
