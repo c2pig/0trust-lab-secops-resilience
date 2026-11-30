@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, Clock, Compass, RotateCcw } from 'lucide-react';
+import { Activity, ArrowLeft, Clock, Compass, GitBranch, RotateCcw } from 'lucide-react';
 import { driver } from 'driver.js';
 import 'driver.js/dist/driver.css';
 import {
@@ -24,6 +24,7 @@ import { XRayDecodedProofSection, XRayTelemetryDrawer } from '../components/XRay
 import { MlSecOpsBomSeat } from '../components/secops-resilience/MlSecOpsBomSeat';
 import { SocKillSwitchSeat } from '../components/secops-resilience/SocKillSwitchSeat';
 import { CisoDualCustodySeat } from '../components/secops-resilience/CisoDualCustodySeat';
+import { LabFlowModal } from '../components/secops-resilience/LabFlowModal';
 import { ObservabilitySpan } from '../types';
 
 export interface SecOpsResiliencePageProps {
@@ -34,6 +35,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
   const [state, setState] = useState<SecOpsResilienceState>(() => createInitialSecOpsState());
   const [spans, setSpans] = useState<ObservabilitySpan[]>([]);
   const [busy, setBusy] = useState(false);
+  const [showLabFlow, setShowLabFlow] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     tone: 'info' | 'success' | 'warn' | 'error';
     text: string;
@@ -533,6 +535,15 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
             <div id="tour-lab-controls" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <button
                 type="button"
+                onClick={() => setShowLabFlow(true)}
+                className="btn btn-sm"
+                style={{ fontSize: '13px' }}
+              >
+                <GitBranch size={14} />
+                <span>Lab Flow</span>
+              </button>
+              <button
+                type="button"
                 onClick={startLabTour}
                 className="btn btn-sm"
                 style={{
@@ -670,6 +681,8 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
         decodedProofSections={decodedProofSections}
         onClear={() => setSpans([])}
       />
+
+      <LabFlowModal open={showLabFlow} onClose={() => setShowLabFlow(false)} />
     </div>
   );
 }
