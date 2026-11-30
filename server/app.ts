@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import { onRequestPost as canaryProbePost } from '../functions/api/secops-resilience/canary-probe';
 import { onRequestPost as killSwitchPost } from '../functions/api/secops-resilience/kill-switch';
+import { onRequestGet as prsGet } from '../functions/api/secops-resilience/prs';
 import {
   onRequestPost as verifyBomPost,
   type SecOpsEnv
@@ -31,6 +32,7 @@ export function createCloudRunApp(options?: {
       AGENT_RUNTIME_SA_EMAIL: process.env.AGENT_RUNTIME_SA_EMAIL
     },
     registerRoutes(app, wrap) {
+      app.get('/api/secops-resilience/prs', wrap(prsGet));
       app.post('/api/secops-resilience/verify-bom', wrap(verifyBomPost));
       app.post('/api/secops-resilience/canary-probe', wrap(canaryProbePost));
       app.post('/api/secops-resilience/kill-switch', wrap(killSwitchPost));

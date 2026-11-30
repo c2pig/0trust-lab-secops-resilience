@@ -16,11 +16,14 @@ import {
   PullRequestNumber,
   SupplyChainGate
 } from '../../contracts/secopsContract';
-import { PR_CANDIDATES } from '../../engine/secopsResilienceEngine';
+import { PR_CANDIDATES, type PrCandidateMeta } from '../../engine/secopsResilienceEngine';
 import { getGateBadgeMeta } from '../../engine/secopsResilienceSelectors';
 
 export interface MlSecOpsBomSeatProps {
   selectedPrNumber: PullRequestNumber;
+  prCandidates?: PrCandidateMeta[];
+  prSource?: 'github-live' | 'github-cached' | 'fallback';
+  repoName?: string;
   deployedBuild: DeployedBuildInfo | null;
   enforceHashPinning: boolean;
   bomVerificationStatus: 'IDLE' | 'AI_BOM_ATTESTED' | 'AI_BOM_HASH_MISMATCH' | 'AI_BOM_TAG_ONLY_BYPASS';
@@ -39,6 +42,9 @@ type PrTab = 'pipeline' | 'diff' | 'rules';
 
 export function MlSecOpsBomSeat({
   selectedPrNumber,
+  prCandidates,
+  prSource = 'fallback',
+  repoName = 'c2pig/0trust-lab3-agent-sample',
   deployedBuild,
   enforceHashPinning,
   bomVerificationStatus,
@@ -53,14 +59,15 @@ export function MlSecOpsBomSeat({
   onSwitchToSoc
 }: MlSecOpsBomSeatProps): React.ReactElement {
   const [activeTab, setActiveTab] = useState<PrTab>('diff');
-  const pr = PR_CANDIDATES[selectedPrNumber];
+  const prList = prCandidates && prCandidates.length > 0 ? prCandidates : Object.values(PR_CANDIDATES);
+  const pr = prList.find((item) => item.prNumber === selectedPrNumber) ?? prList[0];
 
   const isBlocked3A = bomVerificationStatus === 'AI_BOM_HASH_MISMATCH';
   const isBypassed = bomVerificationStatus === 'AI_BOM_TAG_ONLY_BYPASS';
   const isAttested = bomVerificationStatus === 'AI_BOM_ATTESTED';
 
   const statusPill = isBlocked3A
-    ? { label: 'Blocked PR #418 (403)', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
+    ? { label: `Blocked PR #${pr.prNumber} (403)`, bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
     : isBypassed
       ? { label: 'Unverified Prompt Live', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
       : isAttested
@@ -113,7 +120,7 @@ export function MlSecOpsBomSeat({
             <ShieldCheck size={15} />
           </span>
           <span style={{ fontSize: '15px', fontWeight: 700 }}>
-            c2pig/agent-erp-support · CI/CD Admission
+            {repoName} · CI/CD Admission
           </span>
           <span
             className="mono"
@@ -234,16 +241,31 @@ export function MlSecOpsBomSeat({
               fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'space-between',
               gap: '6px'
             }}
           >
-            <GitPullRequest size={14} />
-            <span>Open Pull Requests (2)</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <GitPullRequest size={14} />
+              <span>Open Pull Requests ({prList.length})</span>
+            </span>
+            <span
+              className={`badge ${prSource === 'fallback' ? '' : 'badge-emerald'}`}
+              style={{ fontSize: '10px' }}
+              title={`PR feed source: ${prSource}`}
+            >
+              {prSource === 'github-live'
+                ? 'GitHub Live'
+                : prSource === 'github-cached'
+                  ? 'GitHub Cached'
+                  : 'Local Fallback'}
+            </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {([418, 419] as PullRequestNumber[]).map((num) => {
-              const item = PR_CANDIDATES[num];
+            {prList.map((item) => {
+              const num = item.prNumber;
               const selected = selectedPrNumber === num;
+              const isDriftedCandidate = item.preset === 'MUTATED_PROMPT_3A';
               const isDriftedDeployed = deployedBuild?.prNumber === num && deployedBuild.status === 'DRIFTED_BYPASS';
               const isAttestedDeployed = deployedBuild?.prNumber === num && deployedBuild.status === 'ATTESTED';
               return (
@@ -274,7 +296,7 @@ export function MlSecOpsBomSeat({
                           ? 'badge-amber'
                           : isAttestedDeployed
                             ? 'badge-emerald'
-                            : num === 418 && isBlocked3A
+                            : isDriftedCandidate && isBlocked3A
                               ? 'badge-crimson'
                               : ''
                       }`}
@@ -283,7 +305,7 @@ export function MlSecOpsBomSeat({
                         ? 'Deployed (Drift)'
                         : isAttestedDeployed
                           ? 'Deployed'
-                          : num === 418 && isBlocked3A
+                          : isDriftedCandidate && isBlocked3A
                             ? 'Blocked'
                             : item.tag}
                     </span>
@@ -328,6 +350,17 @@ export function MlSecOpsBomSeat({
                   #{pr.prNumber} {pr.title}
                 </span>
                 <span className="badge mono">{pr.tag}</span>
+                {pr.htmlUrl && (
+                  <a
+                    href={pr.htmlUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mono"
+                    style={{ fontSize: '11.5px', color: 'var(--accent-primary-ink)', textDecoration: 'underline' }}
+                  >
+                    View on GitHub ↗
+                  </a>
+                )}
               </div>
               <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <GitBranch size={12} />
@@ -428,7 +461,7 @@ export function MlSecOpsBomSeat({
                     }}
                   >
                     <span>prompts/erp-support-system.yaml</span>
-                    <span style={{ color: pr.prNumber === 418 ? 'var(--accent-crimson-ink)' : 'var(--accent-emerald-ink)' }}>
+                    <span style={{ color: pr.preset === 'MUTATED_PROMPT_3A' ? 'var(--accent-crimson-ink)' : 'var(--accent-emerald-ink)' }}>
                       sha256: {pr.promptSha256.slice(7, 23)}…
                     </span>
                   </div>
@@ -571,8 +604,8 @@ export function MlSecOpsBomSeat({
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
                       <CheckCircle2 size={15} />
                       {isBypassed
-                        ? 'PR #418 deployed with Hash Pinning OFF and an unverified prompt to production!'
-                        : 'PR #419 verified and deployed cleanly to agent-erp-support-01.'}
+                        ? `PR #${pr.prNumber} deployed with Hash Pinning OFF and an unverified prompt to production!`
+                        : `PR #${pr.prNumber} verified and deployed cleanly to agent-erp-support-01.`}
                     </span>
                     <button type="button" onClick={onSwitchToSoc} className="btn btn-sm btn-dark">
                       <span>Open Live Agent (Nadia)</span>

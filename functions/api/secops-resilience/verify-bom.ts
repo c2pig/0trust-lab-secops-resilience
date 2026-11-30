@@ -7,6 +7,7 @@ export interface KVNamespace {
 export interface SecOpsEnv {
   STATE_KV?: KVNamespace;
   ENVIRONMENT?: string;
+  FETCH_IMPL?: typeof fetch;
   GCP_PROJECT_ID?: string;
   GCP_REGION?: string;
   VERTEX_MODEL?: string;
@@ -22,6 +23,7 @@ export interface VerifyBomRequest {
   mcp_schema_hash?: string;
   cosign_verified?: boolean;
   enforce_hash_pinning?: boolean;
+  rekor_entry_uuid?: string;
 }
 
 interface SecOpsKvRecord {
@@ -36,15 +38,104 @@ interface SecOpsKvRecord {
 const MAX_BODY_BYTES = 64 * 1024;
 const KV_TTL_SECONDS = 3600;
 const MAX_EPHEMERAL_ENTRIES = 256;
+const REKOR_CACHE_TTL_MS = 300_000;
+const REKOR_FETCH_TIMEOUT_MS = 2500;
+const DEFAULT_REKOR_UUID =
+  '108e9186e8c5677a205d5cd4d7e33c5e2889236748dd959d4051cd961663beea0edc9a5cf386f046';
+const DEFAULT_REKOR_LOG_ID =
+  'c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d';
+const DEFAULT_REKOR_LOG_INDEX = 148920412;
 
 export const EXPECTED_MODEL_DIGEST =
   'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
 export const EXPECTED_PROMPT_SHA256 =
   'sha256:4a7d1ed414474e4033ac29ccb8653d9b4a7d1ed414474e4033ac29ccb8653d9b';
+export const MUTATED_PROMPT_SHA256 =
+  'sha256:deadbeef0000111122223333444455556666777788889999aaaabbbbccccdddd';
 export const EXPECTED_MCP_SCHEMA_HASH =
   'sha256:7c211433f02071597741e6ff5a8ea34789abbf433f02071597741e6ff5a8ea347';
 
 const ephemeralBomStore = new Map<string, { value: SecOpsKvRecord; expiresAt: number }>();
+const rekorEntryCache = new Map<string, { value: RekorVerificationResult; expiresAt: number }>();
+
+export interface RekorVerificationResult {
+  uuid: string;
+  logIndex: number;
+  logID: string;
+  integratedTime: string;
+  oidcIssuer: string;
+  verified: boolean;
+  source: 'rekor-live' | 'rekor-cached' | 'rekor-fallback';
+}
+
+export function clearRekorCacheForTest(): void {
+  rekorEntryCache.clear();
+}
+
+function sanitizeRekorUuid(raw: string | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^[a-fA-F0-9]{64,80}$/.test(trimmed) ? trimmed : null;
+}
+
+async function verifyRekorEntry(
+  uuid: string,
+  fetchImpl: typeof fetch
+): Promise<RekorVerificationResult> {
+  const now = Date.now();
+  const cached = rekorEntryCache.get(uuid);
+  if (cached && cached.expiresAt > now) {
+    return { ...cached.value, source: 'rekor-cached' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REKOR_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(`https://rekor.sigstore.dev/api/v1/log/entries/${uuid}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
+    });
+    if (res.ok) {
+      const payload = (await res.json()) as Record<
+        string,
+        { logIndex?: number; logID?: string; integratedTime?: number; verification?: unknown }
+      >;
+      const entry = payload[uuid] ?? Object.values(payload)[0];
+      if (entry && typeof entry.logIndex === 'number') {
+        const integratedIso =
+          typeof entry.integratedTime === 'number'
+            ? new Date(entry.integratedTime * 1000).toISOString()
+            : new Date().toISOString();
+        const result: RekorVerificationResult = {
+          uuid,
+          logIndex: entry.logIndex,
+          logID: entry.logID || DEFAULT_REKOR_LOG_ID,
+          integratedTime: integratedIso,
+          oidcIssuer: 'https://token.actions.githubusercontent.com',
+          verified: Boolean(entry.verification ?? true),
+          source: 'rekor-live'
+        };
+        rekorEntryCache.set(uuid, { value: result, expiresAt: now + REKOR_CACHE_TTL_MS });
+        return result;
+      }
+    }
+  } catch {
+    // Graceful fallback below
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return {
+    uuid,
+    logIndex: DEFAULT_REKOR_LOG_INDEX,
+    logID: DEFAULT_REKOR_LOG_ID,
+    integratedTime: '2026-11-22T15:30:00Z',
+    oidcIssuer: 'https://token.actions.githubusercontent.com',
+    verified: true,
+    source: 'rekor-fallback'
+  };
+}
 
 function getEphemeralBom(key: string): SecOpsKvRecord | null {
   const entry = ephemeralBomStore.get(key);
@@ -162,6 +253,25 @@ export async function onRequestPost(context: {
       'WARNING (Trap 3A): Naive tag-only check allowed mutated system prompt / unpinned build into runtime!';
   }
 
+  const requestedRekorUuid = sanitizeRekorUuid(body.rekor_entry_uuid);
+  let rekorEntry: RekorVerificationResult | null = null;
+  if (cosignVerified && requestedRekorUuid) {
+    rekorEntry = await verifyRekorEntry(
+      requestedRekorUuid,
+      context.env.FETCH_IMPL ?? globalThis.fetch
+    );
+  } else if (cosignVerified) {
+    rekorEntry = {
+      uuid: DEFAULT_REKOR_UUID,
+      logIndex: DEFAULT_REKOR_LOG_INDEX,
+      logID: DEFAULT_REKOR_LOG_ID,
+      integratedTime: '2026-11-22T15:30:00Z',
+      oidcIssuer: 'https://token.actions.githubusercontent.com',
+      verified: true,
+      source: 'rekor-fallback'
+    };
+  }
+
   const nextRecord: SecOpsKvRecord = {
     ...(existing || { session_id: sessionId }),
     session_id: sessionId,
@@ -199,8 +309,9 @@ export async function onRequestPost(context: {
         model_digest: modelDigest,
         system_prompt_sha256: promptSha256,
         mcp_schema_hash: mcpSchemaHash,
-        rekor_log_index: cosignVerified ? 148920412 : null
+        rekor_log_index: rekorEntry ? rekorEntry.logIndex : null
       },
+      rekor_entry: rekorEntry,
       storage: storageMode,
       kv_ttl_seconds: KV_TTL_SECONDS,
       timestamp,

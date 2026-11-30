@@ -50,7 +50,7 @@ export interface ContainmentTimelineEvent {
   detail: string;
 }
 
-export type PullRequestNumber = 418 | 419;
+export type PullRequestNumber = number;
 
 export interface DeployedBuildInfo {
   prNumber: PullRequestNumber;
