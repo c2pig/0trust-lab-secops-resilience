@@ -23,7 +23,7 @@ flowchart LR
 ## Components & Contracts
 
 1. **Persona Seats (3) & Immersive Enterprise Consoles (`src/pages/SecOpsResiliencePage.tsx` + `src/components/secops-resilience/`)**:
-   - `LabFlowModal.tsx`: Interactive 3-swimlane SVG workflow modal triggered from the `Lab Flow` header button.
+   - `LabFlowModal.tsx`: Interactive single-fold 3-swimlane SVG workflow modal (with backdrop scroll on compact viewports) triggered from `LabLeaseGuard` and the `Lab Flow` header button.
    - `mlsecops` (**Kieran Patel** — `MlSecOpsBomSeat.tsx`): GitHub PR Queue (`PR #418` drifted vs `PR #419` attested) with System Prompt Diff, 5-Gate CI/CD Pipeline + console logs, and Branch Protection hash-pinning ruleset that promotes `deployedBuild` to runtime.
    - `soc-commander` (**Nadia Morales** — `SocKillSwitchSeat.tsx`): LLM Runtime Observability & Kill-Switchboard displaying Kieran's `deployedBuild`, LLM→MCP tool-call trace, `CUST-CANARY-999` tripwire probes, runaway velocity guards (`>$50/min`), and the 3-Tier Kill Switchboard.
    - `ciso-cosigner` (**Morgan Vance** — `CisoDualCustodySeat.tsx`): Hardware Break-Glass Approval Vault using in-browser WebCrypto ECDSA P-256 dual-custody co-signing required for Tier 3 Global Fleet Circuit Breaker.
