@@ -146,7 +146,7 @@ export function CisoDualCustodySeat({
             AI-BOM Gate
           </div>
           <div style={{ fontSize: '13.5px', fontWeight: 700, marginTop: '2px' }}>
-            {enforceHashPinning ? 'Hash-Pinned (Hardened)' : 'Tag-Only (Exposed)'}
+            {enforceHashPinning ? 'Hash Pinning: ON' : 'Hash Pinning: OFF'}
           </div>
         </div>
         <div>
@@ -214,7 +214,7 @@ export function CisoDualCustodySeat({
             {cisoCosignVerified && (
               <button type="button" className="btn btn-emerald" onClick={onSwitchToSoc}>
                 <ArrowLeft size={14} />
-                <span>Return to Nadia Morales (Execute Tier 3)</span>
+                <span>Return to Nadia to Halt Fleet</span>
               </button>
             )}
           </div>

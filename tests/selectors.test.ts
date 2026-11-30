@@ -49,7 +49,7 @@ describe('Lab 3 Pure UI Selectors (secopsResilienceSelectors)', () => {
   it('computes global status badge and persona seats with notification pulses', () => {
     const base = createInitialSecOpsState('vis_lab3_0000000001');
     assert.deepEqual(getGlobalStatusMeta(base), {
-      label: 'Tag-Only Exposed',
+      label: 'Hash Pinning: OFF',
       badgeClass: 'badge-amber'
     });
 
