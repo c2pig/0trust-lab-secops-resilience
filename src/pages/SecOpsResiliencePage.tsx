@@ -14,11 +14,15 @@ import {
   callCanaryProbeApi,
   callKillSwitchApi,
   callVerifyBomApi,
+  createInitialGates,
+  createInitialPrPipelineState,
   createInitialSecOpsState,
+  createLivePrApi,
   EXPECTED_PROMPT_SHA256,
   fetchPrCandidatesApi,
   PR_CANDIDATES,
   type PrCandidateMeta,
+  refreshPipelineRunApi,
   signBreakGlassChallenge
 } from '../engine/secopsResilienceEngine';
 import { buildSecOpsSeats, getGlobalStatusMeta } from '../engine/secopsResilienceSelectors';
@@ -47,6 +51,8 @@ export function SecOpsResiliencePage({
   const [repoName, setRepoName] = useState<string>('c2pig/0trust-lab3-agent-sample');
   const [spans, setSpans] = useState<ObservabilitySpan[]>([]);
   const [busy, setBusy] = useState(false);
+  const [refreshingRun, setRefreshingRun] = useState(false);
+  const [creatingPr, setCreatingPr] = useState(false);
   const [showLabFlow, setShowLabFlow] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     tone: 'info' | 'success' | 'warn' | 'error';
@@ -163,6 +169,99 @@ export function SecOpsResiliencePage({
     setState((prev) => ({ ...prev, activeSeat: seatId }));
   }, []);
 
+  const handleSelectPr = useCallback(
+    (prNum: PullRequestNumber) => {
+      const prMeta = prCandidates.find((p) => p.prNumber === prNum);
+      setState((prev) => {
+        const existing =
+          prev.pipelineRunsByPr[prNum] ??
+          createInitialPrPipelineState(prNum, prMeta?.githubRun);
+        return {
+          ...prev,
+          selectedPrNumber: prNum,
+          selectedBuildPreset: prMeta?.preset ?? prev.selectedBuildPreset,
+          bomVerificationStatus: existing.bomVerificationStatus,
+          gates: existing.gates,
+          buildLogs: existing.buildLogs,
+          lastCycloneDxBom: existing.lastCycloneDxBom ?? prev.lastCycloneDxBom,
+          lastRekorEntry: existing.lastRekorEntry ?? prev.lastRekorEntry
+        };
+      });
+    },
+    [prCandidates]
+  );
+
+  const handleRefreshRun = useCallback(
+    async (prNum: PullRequestNumber) => {
+      const prMeta = prCandidates.find((p) => p.prNumber === prNum);
+      if (!prMeta) return;
+      setRefreshingRun(true);
+      const res = await refreshPipelineRunApi({
+        sessionId: state.sessionId,
+        branch: prMeta.branch,
+        prNumber: prNum
+      });
+      appendSpan(res.span);
+      if (res.githubRun) {
+        setPrCandidates((prev) =>
+          prev.map((item) =>
+            item.prNumber === prNum ? { ...item, githubRun: res.githubRun } : item
+          )
+        );
+        setState((prev) => {
+          const existing =
+            prev.pipelineRunsByPr[prNum] ??
+            createInitialPrPipelineState(prNum, res.githubRun);
+          return {
+            ...prev,
+            pipelineRunsByPr: {
+              ...prev.pipelineRunsByPr,
+              [prNum]: {
+                ...existing,
+                githubRun: res.githubRun
+              }
+            }
+          };
+        });
+      }
+      setRefreshingRun(false);
+    },
+    [appendSpan, prCandidates, state.sessionId]
+  );
+
+  const handleCreatePr = useCallback(
+    async (preset: BomBuildPresetId) => {
+      setCreatingPr(true);
+      const res = await createLivePrApi({
+        sessionId: state.sessionId,
+        preset
+      });
+      appendSpan(res.span);
+      setPrCandidates((prev) => [...prev, res.pr]);
+      setState((prev) => {
+        const fresh = createInitialPrPipelineState(res.pr.prNumber, res.pr.githubRun);
+        return {
+          ...prev,
+          selectedPrNumber: res.pr.prNumber,
+          selectedBuildPreset: res.pr.preset,
+          bomVerificationStatus: fresh.bomVerificationStatus,
+          gates: fresh.gates,
+          buildLogs: fresh.buildLogs,
+          pipelineRunsByPr: {
+            ...prev.pipelineRunsByPr,
+            [res.pr.prNumber]: fresh
+          }
+        };
+      });
+      setStatusBanner({
+        tone: res.mode === 'github-live' ? 'success' : 'info',
+        text: res.message
+      });
+      setCreatingPr(false);
+    },
+    [appendSpan, state.sessionId]
+  );
+
   const runSupplyChainPipeline = useCallback(
     async (presetOverride?: BomBuildPresetId, prOverride?: PullRequestNumber) => {
       const prNum = prOverride ?? state.selectedPrNumber;
@@ -174,20 +273,31 @@ export function SecOpsResiliencePage({
       const enforce = state.enforceHashPinning;
       setBusy(true);
 
+      const checkingGates = createInitialGates().map((g) => ({
+        ...g,
+        status: 'CHECKING' as const,
+        detail: 'Evaluating gate...'
+      }));
+      const initialLogs = [
+        `$ git verify-commit ${prMeta.commitSha} (${prMeta.branch})`,
+        `[Gate 1] PASS: GPG hardware signature valid for author ${prMeta.author}`,
+        `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=${String(enforce)}`
+      ];
+
       setState((prev) => ({
         ...prev,
         selectedPrNumber: prNum,
         selectedBuildPreset: preset,
-        buildLogs: [
-          `$ git verify-commit ${prMeta.commitSha} (${prMeta.branch})`,
-          `[Gate 1] PASS: GPG hardware signature valid for author ${prMeta.author}`,
-          `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=${String(enforce)}`
-        ],
-        gates: prev.gates.map((g) => ({
-          ...g,
-          status: 'CHECKING',
-          detail: 'Evaluating gate...'
-        }))
+        buildLogs: initialLogs,
+        gates: checkingGates,
+        pipelineRunsByPr: {
+          ...prev.pipelineRunsByPr,
+          [prNum]: {
+            ...(prev.pipelineRunsByPr[prNum] ?? createInitialPrPipelineState(prNum, prMeta.githubRun)),
+            gates: checkingGates,
+            buildLogs: initialLogs
+          }
+        }
       }));
 
       await new Promise((r) => setTimeout(r, 160));
@@ -230,32 +340,17 @@ export function SecOpsResiliencePage({
               `[Gate 5] ATTESTED & DEPLOYED: PR #${prNum} (${prMeta.tag}) live on agent-erp-support-01.`
             ];
 
-      setState((prev) => ({
-        ...prev,
-        bomVerificationStatus: res.bomStatus,
-        lastCycloneDxBom: res.cyclonedxBom,
-        lastRekorEntry: res.rekorEntry,
-        buildLogs: nextLogs,
-        deployedBuild: blocked
-          ? prev.deployedBuild
-          : {
-              prNumber: prNum,
-              title: prMeta.title,
-              tag: prMeta.tag,
-              status: bypassed ? 'DRIFTED_BYPASS' : 'ATTESTED',
-              promptSha256: prMeta.promptSha256,
-              deployedAt: new Date().toISOString()
-            },
-        gates: prev.gates.map((g) => {
+      setState((prev) => {
+        const nextGates = createInitialGates().map((g) => {
           if (g.id === 'signed_commit') {
-            return { ...g, status: 'PASS', detail: 'GitHub GPG hardware key verified' };
+            return { ...g, status: 'PASS' as const, detail: 'GitHub GPG hardware key verified' };
           }
           if (g.id === 'cyclonedx_aibom') {
             return {
               ...g,
-              status: blocked ? 'BLOCK' : 'PASS',
+              status: blocked ? ('BLOCK' as const) : ('PASS' as const),
               detail: blocked
-                ? 'Blocked PR #418: system_prompt_sha256 mismatch'
+                ? `Blocked PR #${prNum}: system_prompt_sha256 mismatch`
                 : bypassed
                   ? 'Hash Pinning OFF allowed unverified prompt into production!'
                   : 'Model, prompt SHA-256 & MCP schema pinned'
@@ -264,40 +359,74 @@ export function SecOpsResiliencePage({
           if (g.id === 'ephemeral_oidc_build') {
             return {
               ...g,
-              status: blocked ? 'WAITING' : 'PASS',
+              status: blocked ? ('WAITING' as const) : ('PASS' as const),
               detail: blocked ? 'Halted by Gate 2' : 'Ephemeral OIDC workload token issued'
             };
           }
           if (g.id === 'sigstore_cosign') {
             return {
               ...g,
-              status: blocked ? 'WAITING' : 'PASS',
+              status: blocked ? ('WAITING' as const) : ('PASS' as const),
               detail: blocked ? 'Halted by Gate 2' : `Rekor log #${rekorIdx} verified`
             };
           }
           return {
             ...g,
-            status: blocked ? 'BLOCK' : 'PASS',
+            status: blocked ? ('BLOCK' as const) : ('PASS' as const),
             detail: blocked
               ? 'Admission denied (403 AI_BOM_HASH_MISMATCH)'
               : bypassed
                 ? 'Admitted with unpinned prompt drift!'
                 : 'Admitted to Runtime Fleet'
           };
-        }),
-        timeline: [
-          ...prev.timeline,
-          {
-            id: `tl_${Date.now()}`,
-            timestamp: new Date().toISOString(),
-            tPlusMs: prev.timeline.length * 45 + 18,
-            actor: 'Kieran Patel (MLSecOps)',
-            action: `CI/CD PR #${prNum} (pinning=${String(enforce)})`,
-            outcome: blocked ? 'BLOCKED' : 'ATTESTED',
-            detail: res.message
-          }
-        ]
-      }));
+        });
+
+        const updatedPrPipeline = {
+          prNumber: prNum,
+          bomVerificationStatus: res.bomStatus,
+          gates: nextGates,
+          buildLogs: nextLogs,
+          lastCycloneDxBom: res.cyclonedxBom,
+          lastRekorEntry: res.rekorEntry,
+          githubRun: prev.pipelineRunsByPr[prNum]?.githubRun ?? prMeta.githubRun ?? null,
+          lastEvaluatedAt: new Date().toISOString()
+        };
+
+        return {
+          ...prev,
+          bomVerificationStatus: res.bomStatus,
+          lastCycloneDxBom: res.cyclonedxBom,
+          lastRekorEntry: res.rekorEntry,
+          buildLogs: nextLogs,
+          gates: nextGates,
+          pipelineRunsByPr: {
+            ...prev.pipelineRunsByPr,
+            [prNum]: updatedPrPipeline
+          },
+          deployedBuild: blocked
+            ? prev.deployedBuild
+            : {
+                prNumber: prNum,
+                title: prMeta.title,
+                tag: prMeta.tag,
+                status: bypassed ? 'DRIFTED_BYPASS' : 'ATTESTED',
+                promptSha256: prMeta.promptSha256,
+                deployedAt: new Date().toISOString()
+              },
+          timeline: [
+            ...prev.timeline,
+            {
+              id: `tl_${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              tPlusMs: prev.timeline.length * 45 + 18,
+              actor: 'Kieran Patel (MLSecOps)',
+              action: `CI/CD PR #${prNum} (pinning=${String(enforce)})`,
+              outcome: blocked ? 'BLOCKED' : 'ATTESTED',
+              detail: res.message
+            }
+          ]
+        };
+      });
 
       setStatusBanner({
         tone: blocked ? 'success' : bypassed ? 'warn' : 'success',
@@ -724,14 +853,19 @@ export function SecOpsResiliencePage({
               bomVerificationStatus={state.bomVerificationStatus}
               gates={state.gates}
               buildLogs={state.buildLogs}
+              pipelineRunsByPr={state.pipelineRunsByPr}
               expectedPromptSha256={EXPECTED_PROMPT_SHA256}
               lastRekorEntry={state.lastRekorEntry}
               busy={busy}
-              onSelectPr={(pr) => setState((prev) => ({ ...prev, selectedPrNumber: pr }))}
+              refreshingRun={refreshingRun}
+              creatingPr={creatingPr}
+              onSelectPr={handleSelectPr}
               onToggleHashPinning={(checked) =>
                 setState((prev) => ({ ...prev, enforceHashPinning: checked }))
               }
               onRunPipeline={(preset, prNum) => void runSupplyChainPipeline(preset, prNum)}
+              onRefreshRun={(prNum) => void handleRefreshRun(prNum)}
+              onCreatePr={(preset) => void handleCreatePr(preset)}
               onSwitchToSoc={() => setActiveSeat('soc-commander')}
             />
           )}

@@ -8,6 +8,7 @@ export interface SecOpsEnv {
   STATE_KV?: KVNamespace;
   ENVIRONMENT?: string;
   FETCH_IMPL?: typeof fetch;
+  GITHUB_TOKEN?: string;
   GCP_PROJECT_ID?: string;
   GCP_REGION?: string;
   VERTEX_MODEL?: string;
