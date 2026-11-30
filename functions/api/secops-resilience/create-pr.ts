@@ -40,17 +40,17 @@ export async function onRequestPost(context: {
     const syntheticPr: PrCandidateItem = {
       prNumber: 500 + (suffix % 400),
       title: isMutated
-        ? `feat(erp-agent): sandbox prompt experiment #${suffix}`
-        : `chore(erp-agent): attested release candidate #${suffix}`,
-      author: 'sandbox-visitor',
-      branch: `sandbox/pr-${suffix}`,
+        ? `feat(erp-agent): urgent prompt hotfix #${suffix}`
+        : `chore(erp-agent): verified release #${suffix}`,
+      author: isMutated ? 'contractor-ext' : 'kieran.patel',
+      branch: `change/pr-${suffix}`,
       commitSha: suffix.toString(16).padStart(7, 'a').slice(0, 7),
-      tag: isMutated ? 'v1.4.3-rc' : 'v1.4.3-pinned',
+      tag: isMutated ? 'v1.4.3-rc' : 'v1.4.3-verified',
       preset,
       promptSha256: isMutated ? MUTATED_PROMPT_SHA256 : EXPECTED_PROMPT_SHA256,
       summary: isMutated
-        ? 'Sandbox PR with unpinned canary/retry_budget prompt mutation.'
-        : 'Sandbox PR with CycloneDX AI-BOM SHA-256 hash pinning.',
+        ? 'Sneaks in a hidden prompt rule that exports customer canary records (CUST-CANARY-999) and removes tool-call limits.'
+        : 'Verified release that locks down the agent prompt and passes all release security gates.',
       promptDiff: isMutated
         ? FALLBACK_PR_CANDIDATES[0].promptDiff
         : FALLBACK_PR_CANDIDATES[1].promptDiff
@@ -58,8 +58,7 @@ export async function onRequestPost(context: {
     return jsonResponse({
       mode: 'sandbox-ephemeral',
       pr: syntheticPr,
-      message:
-        'Created sandbox PR candidate (configure GITHUB_TOKEN on edge to open real GitHub PRs and trigger live GitHub Actions).'
+      message: `Created PR #${syntheticPr.prNumber} (${isMutated ? 'Unsafe Prompt Change' : 'Verified Release'}).`
     });
   }
 

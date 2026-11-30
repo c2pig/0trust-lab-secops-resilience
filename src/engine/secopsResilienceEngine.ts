@@ -524,17 +524,17 @@ export async function createLivePrApi(params: {
   const syntheticPr: PrCandidateMeta = {
     prNumber: syntheticNum,
     title: isMutated
-      ? `feat(erp-agent): sandbox prompt experiment #${syntheticNum}`
-      : `chore(erp-agent): attested release candidate #${syntheticNum}`,
-    author: 'sandbox-visitor',
-    branch: `sandbox/pr-${syntheticNum}`,
+      ? `feat(erp-agent): urgent prompt hotfix #${syntheticNum}`
+      : `chore(erp-agent): verified release #${syntheticNum}`,
+    author: isMutated ? 'contractor-ext' : 'kieran.patel',
+    branch: `change/pr-${syntheticNum}`,
     commitSha: randomHex(3) + 'a',
-    tag: isMutated ? 'v1.4.3-rc' : 'v1.4.3-pinned',
+    tag: isMutated ? 'v1.4.3-rc' : 'v1.4.3-verified',
     preset: params.preset,
     promptSha256: isMutated ? MUTATED_PROMPT_SHA256 : EXPECTED_PROMPT_SHA256,
     summary: isMutated
-      ? 'Sandbox PR with unpinned canary/retry_budget prompt mutation.'
-      : 'Sandbox PR with CycloneDX AI-BOM SHA-256 hash pinning.',
+      ? 'Sneaks in a hidden prompt rule that exports customer canary records (CUST-CANARY-999) and removes tool-call limits.'
+      : 'Verified release that locks down the agent prompt and passes all release security gates.',
     promptDiff: isMutated
       ? PR_CANDIDATES[418].promptDiff
       : PR_CANDIDATES[419].promptDiff
@@ -543,7 +543,7 @@ export async function createLivePrApi(params: {
   return {
     mode: 'sandbox-ephemeral',
     pr: syntheticPr,
-    message: `Created sandbox PR #${syntheticNum} (${params.preset}). Configure GITHUB_TOKEN on edge for live GitHub PR creation.`,
+    message: `Created PR #${syntheticNum} (${isMutated ? 'Unsafe Prompt Change' : 'Verified Release'}).`,
     span: createSecOpsSpan({
       sessionId: params.sessionId,
       traceparent,
