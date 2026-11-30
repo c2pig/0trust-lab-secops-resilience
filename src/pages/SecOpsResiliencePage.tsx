@@ -29,9 +29,13 @@ import { ObservabilitySpan } from '../types';
 
 export interface SecOpsResiliencePageProps {
   onBack: () => void;
+  onOpenLabFlow?: () => void;
 }
 
-export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): React.ReactElement {
+export function SecOpsResiliencePage({
+  onBack,
+  onOpenLabFlow
+}: SecOpsResiliencePageProps): React.ReactElement {
   const [state, setState] = useState<SecOpsResilienceState>(() => createInitialSecOpsState());
   const [spans, setSpans] = useState<ObservabilitySpan[]>([]);
   const [busy, setBusy] = useState(false);
@@ -535,7 +539,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
             <div id="tour-lab-controls" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <button
                 type="button"
-                onClick={() => setShowLabFlow(true)}
+                onClick={() => (onOpenLabFlow ? onOpenLabFlow() : setShowLabFlow(true))}
                 className="btn btn-sm"
                 style={{ fontSize: '13px' }}
               >

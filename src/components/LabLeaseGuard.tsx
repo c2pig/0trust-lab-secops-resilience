@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Clock, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { Clock, GitBranch, Lock, LogOut, ShieldCheck } from 'lucide-react';
 
 export const DEFAULT_TURNSTILE_SITE_KEY = '0x4AAAAAAGVF1oWC5CsFWn-J';
 const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
@@ -50,6 +50,7 @@ export interface LabLeaseGuardProps {
   labTitle: string;
   siteKey?: string;
   onLeaseEnded?: () => void;
+  onOpenLabFlow?: () => void;
   children: React.ReactNode;
 }
 
@@ -97,6 +98,7 @@ export function LabLeaseGuard({
   labTitle,
   siteKey = DEFAULT_TURNSTILE_SITE_KEY,
   onLeaseEnded,
+  onOpenLabFlow,
   children
 }: LabLeaseGuardProps): React.ReactElement {
   const [status, setStatus] = useState<LeaseStatusPayload | null>(null);
@@ -533,33 +535,48 @@ export function LabLeaseGuard({
           gap: '16px'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span
-            style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              backgroundColor:
-                status.state === 'occupied'
-                  ? 'var(--accent-amber-dim)'
-                  : 'var(--accent-primary-dim)',
-              color:
-                status.state === 'occupied'
-                  ? 'var(--accent-amber-ink)'
-                  : 'var(--accent-primary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            {status.state === 'occupied' ? <Lock size={18} /> : <ShieldCheck size={18} />}
-          </span>
-          <div>
-            <h1 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>{labTitle}</h1>
-            <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Dedicated 3-Minute Live Security Bench
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '8px',
+                backgroundColor:
+                  status.state === 'occupied'
+                    ? 'var(--accent-amber-dim)'
+                    : 'var(--accent-primary-dim)',
+                color:
+                  status.state === 'occupied'
+                    ? 'var(--accent-amber-ink)'
+                    : 'var(--accent-primary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              {status.state === 'occupied' ? <Lock size={18} /> : <ShieldCheck size={18} />}
+            </span>
+            <div>
+              <h1 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>{labTitle}</h1>
+              <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Dedicated 3-Minute Live Security Bench
+              </div>
             </div>
           </div>
+
+          {onOpenLabFlow && (
+            <button
+              type="button"
+              onClick={onOpenLabFlow}
+              className="btn btn-sm"
+              style={{ flexShrink: 0 }}
+            >
+              <GitBranch size={13} />
+              <span>Lab Flow</span>
+            </button>
+          )}
         </div>
 
         {status.state === 'occupied' ? (
