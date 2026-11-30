@@ -87,7 +87,7 @@ export function getGlobalStatusMeta(
     return { label: 'Canary Alert Active', badgeClass: 'badge-crimson' };
   }
   if (state.bomVerificationStatus === 'AI_BOM_TAG_ONLY_BYPASS') {
-    return { label: 'Prompt Drift Bypassed', badgeClass: 'badge-amber' };
+    return { label: 'Unverified Prompt Live', badgeClass: 'badge-amber' };
   }
   if (
     state.bomVerificationStatus === 'AI_BOM_ATTESTED' ||
@@ -96,9 +96,9 @@ export function getGlobalStatusMeta(
     return { label: 'AI-BOM Hardened', badgeClass: 'badge-emerald' };
   }
   if (state.enforceHashPinning) {
-    return { label: 'Hash Pinning Enabled', badgeClass: 'badge-blue' };
+    return { label: 'Hash Pinning: ON', badgeClass: 'badge-blue' };
   }
-  return { label: 'Tag-Only Exposed', badgeClass: 'badge-amber' };
+  return { label: 'Hash Pinning: OFF', badgeClass: 'badge-amber' };
 }
 
 export function buildSecOpsSeats(
@@ -117,14 +117,14 @@ export function buildSecOpsSeats(
 ): SecOpsSeatItem[] {
   const mlBadge =
     state.bomVerificationStatus === 'AI_BOM_HASH_MISMATCH'
-      ? { text: 'Blocked 3A', tone: 'emerald' as const }
+      ? { text: 'Blocked PR #418', tone: 'emerald' as const }
       : state.bomVerificationStatus === 'AI_BOM_TAG_ONLY_BYPASS'
-        ? { text: 'Drift Bypass', tone: 'amber' as const, pulse: true }
+        ? { text: 'Unverified Live', tone: 'amber' as const, pulse: true }
         : state.bomVerificationStatus === 'AI_BOM_ATTESTED'
-          ? { text: 'Attested', tone: 'emerald' as const }
+          ? { text: 'Verified', tone: 'emerald' as const }
           : state.enforceHashPinning
-            ? { text: 'Pinning On', tone: 'blue' as const }
-            : { text: 'Tag-Only', tone: 'amber' as const };
+            ? { text: 'Pinning: ON', tone: 'blue' as const }
+            : { text: 'Pinning: OFF', tone: 'amber' as const };
 
   const socBadge =
     state.activeKillSwitchTier !== 'NONE'

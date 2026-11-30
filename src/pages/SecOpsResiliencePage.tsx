@@ -210,9 +210,9 @@ export function SecOpsResiliencePage({
               ...g,
               status: blocked ? 'BLOCK' : 'PASS',
               detail: blocked
-                ? 'Blocked Trap 3A: system_prompt_sha256 mismatch'
+                ? 'Blocked PR #418: system_prompt_sha256 mismatch'
                 : bypassed
-                  ? 'Naive tag-only check passed despite mutated prompt!'
+                  ? 'Hash Pinning OFF allowed unverified prompt into production!'
                   : 'Model, prompt SHA-256 & MCP schema pinned'
             };
           }

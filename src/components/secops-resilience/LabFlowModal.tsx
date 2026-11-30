@@ -20,13 +20,13 @@ const NODE_DATA: Record<FlowMode, Record<NodeId, NodeDetail>> = {
   unprotected: {
     1: {
       title: 'Step 1: PR #418 Prompt Modified (Kieran Patel)',
-      cta: 'Inspect PR #418 diff and click "Run CI/CD & Deploy"',
+      cta: 'Inspect PR #418 diff and click "Merge & Deploy PR #418"',
       result: 'Contractor commit carries tag v1.4.2 with a hidden data-exfiltration instruction in the system prompt.',
       next: 'Watch Gate 2 evaluate the build →'
     },
     2: {
       title: 'Step 2: Gate 2 Hash Check OFF (Kieran Patel)',
-      cta: 'Run CI/CD with Hash Pinning OFF',
+      cta: 'Merge & Deploy PR #418 with Hash Pinning OFF',
       result: 'CI/CD only checks the v1.4.2 tag and deploys the drifted prompt to production.',
       next: 'Switch to Nadia Morales to inspect the live agent →'
     },
@@ -46,7 +46,7 @@ const NODE_DATA: Record<FlowMode, Record<NodeId, NodeDetail>> = {
       title: 'Step 5: Hardware Key Co-Sign (Morgan Vance)',
       cta: 'Click "Approve with Hardware Key (ECDSA P-256)"',
       result: 'Verifies ECDSA P-256 signature and unlocks Tier-3 Global Circuit Breaker.',
-      next: 'Return to Nadia to execute Tier 3 →'
+      next: 'Return to Nadia to Halt Fleet →'
     },
     6: {
       title: 'Step 6: Fleet Halted & Audited',
@@ -64,7 +64,7 @@ const NODE_DATA: Record<FlowMode, Record<NodeId, NodeDetail>> = {
     },
     2: {
       title: 'Step 2: Gate 2 Blocks PR #418 (Kieran Patel)',
-      cta: 'Run CI/CD on PR #418, then deploy clean PR #419',
+      cta: 'Merge & Deploy PR #418, then deploy clean PR #419',
       result: 'PR #418 fails closed (403 SHA-256 Mismatch). PR #419 passes all 5 gates and deploys cleanly.',
       next: 'Switch to Nadia Morales to verify the attested runtime →'
     },
