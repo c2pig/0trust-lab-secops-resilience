@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowLeft, CheckCircle2, KeyRound, Lock } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, CheckCircle2, Fingerprint, KeyRound, Lock } from 'lucide-react';
 import { ContainmentTimelineEvent, KillSwitchTierId } from '../../contracts/secopsContract';
 
 export interface CisoDualCustodySeatProps {
@@ -11,7 +11,7 @@ export interface CisoDualCustodySeatProps {
   containmentClockMs: number | null;
   timeline: ContainmentTimelineEvent[];
   busy: boolean;
-  onCisoCosign: () => void;
+  onCisoCosign: () => Promise<void> | void;
   onSwitchToSoc: () => void;
 }
 
@@ -27,11 +27,22 @@ export function CisoDualCustodySeat({
   onCisoCosign,
   onSwitchToSoc
 }: CisoDualCustodySeatProps): React.ReactElement {
+  const [signing, setSigning] = useState(false);
+
   const statusPill = cisoCosignVerified
     ? { label: 'FIDO2 Co-Signed', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
     : cisoCosignRequested
       ? { label: 'Co-Sign Requested', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
       : { label: 'Dual-Custody Standby', bg: '#1e293b', fg: '#cbd5e1', border: '#334155' };
+
+  const handleSignClick = async () => {
+    setSigning(true);
+    try {
+      await onCisoCosign();
+    } finally {
+      setSigning(false);
+    }
+  };
 
   return (
     <section
@@ -66,23 +77,22 @@ export function CisoDualCustodySeat({
               backgroundColor: '#7c3aed',
               display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: '12px'
+              justifyContent: 'center'
             }}
           >
             <KeyRound size={15} />
           </span>
-          <span style={{ fontSize: '15px', fontWeight: 700 }}>CISO Break-Glass Vault</span>
+          <span style={{ fontSize: '15px', fontWeight: 700 }}>CISO Break-Glass Approval Vault</span>
           <span
+            className="mono"
             style={{
-              fontSize: '13px',
+              fontSize: '12px',
               color: '#cbd5e1',
               borderLeft: '1px solid #334155',
               paddingLeft: '10px'
             }}
           >
-            2-of-2 Hardware FIDO2 Dual-Custody
+            2-of-2 WebCrypto ECDSA / FIDO2
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -125,7 +135,7 @@ export function CisoDualCustodySeat({
         </div>
         <div>
           <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            FIDO2 Assertion
+            Cryptographic Assertion
           </div>
           <div className="mono" style={{ fontSize: '12.5px', fontWeight: 700, marginTop: '2px' }}>
             {fido2AssertionId ?? 'Pending Hardware Tap'}
@@ -133,7 +143,7 @@ export function CisoDualCustodySeat({
         </div>
         <div>
           <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            AI-BOM Admission
+            AI-BOM Gate
           </div>
           <div style={{ fontSize: '13.5px', fontWeight: 700, marginTop: '2px' }}>
             {enforceHashPinning ? 'Hash-Pinned (Hardened)' : 'Tag-Only (Exposed)'}
@@ -164,32 +174,40 @@ export function CisoDualCustodySeat({
           style={{
             padding: '16px',
             borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-subtle)',
+            border: `1px solid ${cisoCosignRequested && !cisoCosignVerified ? 'var(--accent-amber-border)' : 'var(--border-subtle)'}`,
             backgroundColor: 'var(--bg-canvas)'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: 700 }}>Tier-3 Global Fleet Circuit Breaker Authorization</h3>
+            <h3 style={{ fontSize: '14px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Fingerprint size={16} />
+              <span>Break-Glass Ticket: Tier-3 Global Fleet Circuit Breaker</span>
+            </h3>
             <span className={`badge ${cisoCosignVerified ? 'badge-emerald' : 'badge-amber'}`}>
-              {cisoCosignVerified ? 'FIDO2 SIGNED' : 'DUAL-CUSTODY REQUIRED'}
+              {cisoCosignVerified ? 'FIDO2 SIGNED' : cisoCosignRequested ? 'PENDING CO-SIGN' : 'STANDBY'}
             </span>
           </div>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '14px' }}>
-            Tier 3 Global Fleet Circuit Breaker fails closed (<code className="mono">403 DUAL_CUSTODY_REQUIRED</code>) until Morgan Vance signs with a hardware FIDO2 WebAuthn key, preventing single-operator self-approval or accidental fleet-wide outage.
+
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
+            {cisoCosignRequested && !cisoCosignVerified
+              ? 'Nadia Morales (SOC Lead) requested Tier-3 Global Fleet Circuit Breaker. Sign the WebCrypto ECDSA P-256 hardware-key challenge below (no personal keychain clutter) to unlock 2-of-2 execution.'
+              : 'Tier 3 fails closed (403 DUAL_CUSTODY_REQUIRED) until Morgan Vance signs the cryptographic challenge, preventing unilateral fleet-wide outages.'}
           </p>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
             <button
               type="button"
-              disabled={busy || cisoCosignVerified}
+              disabled={busy || signing || cisoCosignVerified}
               className="btn btn-primary"
-              onClick={onCisoCosign}
+              onClick={() => void handleSignClick()}
             >
               {cisoCosignVerified ? <CheckCircle2 size={14} /> : <Lock size={14} />}
               <span>
-                {cisoCosignVerified
-                  ? `Co-Signed (${fido2AssertionId})`
-                  : 'Sign Tier-3 FIDO2 Dual-Custody Challenge'}
+                {signing
+                  ? 'Signing ECDSA P-256 Challenge…'
+                  : cisoCosignVerified
+                    ? `Co-Signed (${fido2AssertionId})`
+                    : 'Approve with Hardware Key (ECDSA P-256)'}
               </span>
             </button>
 
@@ -212,11 +230,11 @@ export function CisoDualCustodySeat({
           }}
         >
           <h3 style={{ fontSize: '13.5px', fontWeight: 700, marginBottom: '8px' }}>
-            Containment &amp; Attestation Audit Log
+            Executive Containment &amp; Attestation Audit Log
           </h3>
           {timeline.length === 0 ? (
             <p style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-              No audit events recorded yet. Run the AI-BOM pipeline or trigger a canary probe in the other seats.
+              No audit events recorded yet. Run PR #418/#419 in Kieran’s console or trigger a canary probe in Nadia’s War Room.
             </p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

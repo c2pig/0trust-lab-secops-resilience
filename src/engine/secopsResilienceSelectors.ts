@@ -106,6 +106,7 @@ export function buildSecOpsSeats(
     SecOpsResilienceState,
     | 'bomVerificationStatus'
     | 'enforceHashPinning'
+    | 'deployedBuild'
     | 'activeKillSwitchTier'
     | 'canaryTripped'
     | 'velocityAlertActive'
@@ -130,7 +131,9 @@ export function buildSecOpsSeats(
       ? { text: state.activeKillSwitchTier.replace(/_/g, ' '), tone: 'emerald' as const }
       : state.canaryTripped || state.velocityAlertActive
         ? { text: 'CANARY ALERT', tone: 'crimson' as const, pulse: true }
-        : { text: 'Monitoring', tone: 'blue' as const };
+        : state.deployedBuild?.status === 'DRIFTED_BYPASS'
+          ? { text: 'Drifted Build', tone: 'amber' as const, pulse: true }
+          : { text: 'Monitoring', tone: 'blue' as const };
 
   const cisoBadge = state.cisoCosignVerified
     ? { text: 'FIDO2 Signed', tone: 'emerald' as const }

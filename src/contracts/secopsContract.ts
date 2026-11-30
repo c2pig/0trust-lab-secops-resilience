@@ -48,10 +48,24 @@ export interface ContainmentTimelineEvent {
   detail: string;
 }
 
+export type PullRequestNumber = 418 | 419;
+
+export interface DeployedBuildInfo {
+  prNumber: PullRequestNumber;
+  title: string;
+  tag: string;
+  status: 'DRIFTED_BYPASS' | 'ATTESTED';
+  promptSha256: string;
+  deployedAt: string;
+}
+
 export interface SecOpsResilienceState {
   sessionId: string;
   activeSeat: SecOpsSeatId;
   activePhase: CognitivePhase;
+  selectedPrNumber: PullRequestNumber;
+  deployedBuild: DeployedBuildInfo | null;
+  buildLogs: string[];
   gates: SupplyChainGate[];
   selectedBuildPreset: BomBuildPresetId;
   enforceHashPinning: boolean;
