@@ -549,9 +549,14 @@ export async function createLivePrApi(params: {
       traceparent,
       method: 'POST',
       path: '/api/secops-resilience/create-pr',
-      status: 200,
-      origin: 'browser-webcrypto-fallback',
-      summary: { mode: 'sandbox-ephemeral', prNumber: syntheticNum }
+      status: edge.status || 200,
+      origin: edge.origin,
+      summary: {
+        mode: 'sandbox-ephemeral',
+        prNumber: syntheticNum,
+        edgeStatus: edge.status,
+        edgeError: edge.data?.message ?? null
+      }
     })
   };
 }
