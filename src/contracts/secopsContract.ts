@@ -1,5 +1,7 @@
 export type SecOpsSeatId = 'mlsecops' | 'soc-commander' | 'ciso-cosigner';
 
+export type SecOpsLabMode = 'sandbox' | 'live';
+
 export type CognitivePhase = 'discovery' | 'understanding' | 'practice' | 'reflection';
 
 export type GateStatus = 'WAITING' | 'CHECKING' | 'PASS' | 'BLOCK';
@@ -48,11 +50,60 @@ export interface ContainmentTimelineEvent {
   detail: string;
 }
 
+export type PullRequestNumber = number;
+
+export interface DeployedBuildInfo {
+  prNumber: PullRequestNumber;
+  title: string;
+  tag: string;
+  status: 'DRIFTED_BYPASS' | 'ATTESTED';
+  promptSha256: string;
+  deployedAt: string;
+}
+
+export interface GitHubJobRun {
+  id: number;
+  name: string;
+  status: 'queued' | 'in_progress' | 'completed';
+  conclusion: 'success' | 'failure' | 'skipped' | 'cancelled' | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  durationSec?: number | null;
+  htmlUrl?: string;
+}
+
+export interface GitHubWorkflowRunSummary {
+  runId: number;
+  runNumber: number;
+  workflowName: string;
+  status: 'queued' | 'in_progress' | 'completed';
+  conclusion: 'success' | 'failure' | 'skipped' | 'cancelled' | null;
+  htmlUrl: string;
+  updatedAt: string;
+  jobs: GitHubJobRun[];
+}
+
+export interface PrPipelineState {
+  prNumber: PullRequestNumber;
+  bomVerificationStatus: 'IDLE' | 'AI_BOM_ATTESTED' | 'AI_BOM_HASH_MISMATCH' | 'AI_BOM_TAG_ONLY_BYPASS';
+  gates: SupplyChainGate[];
+  buildLogs: string[];
+  lastCycloneDxBom: Record<string, unknown> | null;
+  lastRekorEntry: Record<string, unknown> | null;
+  githubRun?: GitHubWorkflowRunSummary | null;
+  lastEvaluatedAt?: string;
+}
+
 export interface SecOpsResilienceState {
   sessionId: string;
+  labMode: SecOpsLabMode;
   activeSeat: SecOpsSeatId;
   activePhase: CognitivePhase;
+  selectedPrNumber: PullRequestNumber;
+  deployedBuild: DeployedBuildInfo | null;
+  buildLogs: string[];
   gates: SupplyChainGate[];
+  pipelineRunsByPr: Record<PullRequestNumber, PrPipelineState>;
   selectedBuildPreset: BomBuildPresetId;
   enforceHashPinning: boolean;
   bomVerificationStatus: 'IDLE' | 'AI_BOM_ATTESTED' | 'AI_BOM_HASH_MISMATCH' | 'AI_BOM_TAG_ONLY_BYPASS';

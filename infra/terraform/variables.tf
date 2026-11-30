@@ -71,3 +71,15 @@ variable "github_token_secret_id" {
   default     = "lab3-github-token"
   description = "GCP Secret Manager secret ID for GITHUB_TOKEN mounted into zerotrust-lab-secops-resilience."
 }
+
+variable "vertex_model" {
+  type        = string
+  default     = "gemini-2.5-flash-lite"
+  description = "Vertex AI Gemini model ID injected as VERTEX_MODEL."
+}
+
+variable "agent_runtime_sa_email" {
+  type        = string
+  default     = ""
+  description = "Optional override for AGENT_RUNTIME_SA_EMAIL; when empty, module.cloud_run_lab provisions a disposable sandbox SA."
+}
