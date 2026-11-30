@@ -8,6 +8,11 @@ export interface SecOpsEnv {
   STATE_KV?: KVNamespace;
   ENVIRONMENT?: string;
   FETCH_IMPL?: typeof fetch;
+  GCP_PROJECT_ID?: string;
+  GCP_REGION?: string;
+  VERTEX_MODEL?: string;
+  AGENT_RUNTIME_SA_EMAIL?: string;
+  GCP_ACCESS_TOKEN?: string;
 }
 
 export interface VerifyBomRequest {

@@ -1,3 +1,5 @@
+import { getGcpAccessToken } from './_gcpAuth';
+import type { LabExecutionMode } from './canary-probe';
 import type { SecOpsEnv } from './verify-bom';
 
 export type KillSwitchAction =
@@ -8,11 +10,21 @@ export type KillSwitchAction =
 
 export interface KillSwitchRequest {
   sessionId?: string;
+  mode?: LabExecutionMode;
   action?: KillSwitchAction;
   actor_seat?: string;
   reason?: string;
   ciso_cosign_verified?: boolean;
   fido2_assertion_id?: string;
+}
+
+interface GcpIamMutationResult {
+  ok: boolean;
+  rpc: 'projects.serviceAccounts.disable' | 'projects.serviceAccounts.enable';
+  targetSaEmail: string;
+  httpStatus?: number;
+  latencyMs: number;
+  errorReason?: string;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -56,6 +68,63 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+async function callGcpServiceAccountToggle(params: {
+  operation: 'disable' | 'enable';
+  saEmail: string;
+  projectId?: string;
+  accessToken: string;
+}): Promise<GcpIamMutationResult> {
+  const startedAt = Date.now();
+  const projectSegment = params.projectId?.trim() ? encodeURIComponent(params.projectId.trim()) : '-';
+  const endpoint = `https://iam.googleapis.com/v1/projects/${projectSegment}/serviceAccounts/${encodeURIComponent(
+    params.saEmail
+  )}:${params.operation}`;
+  const rpc =
+    params.operation === 'disable'
+      ? 'projects.serviceAccounts.disable'
+      : 'projects.serviceAccounts.enable';
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(5000)
+    });
+
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    if (!res.ok) {
+      return {
+        ok: false,
+        rpc,
+        targetSaEmail: params.saEmail,
+        httpStatus: res.status,
+        latencyMs,
+        errorReason: `GCP IAM ${rpc} returned HTTP ${res.status}`
+      };
+    }
+
+    return {
+      ok: true,
+      rpc,
+      targetSaEmail: params.saEmail,
+      httpStatus: res.status,
+      latencyMs
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      rpc,
+      targetSaEmail: params.saEmail,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      errorReason: err instanceof Error ? err.message : `GCP IAM ${rpc} request failed`
+    };
+  }
+}
+
 export async function onRequestPost(context: {
   request: Request;
   env: SecOpsEnv;
@@ -97,6 +166,7 @@ export async function onRequestPost(context: {
   const storageMode = context.env.STATE_KV ? 'cloudflare-kv' : 'ephemeral-edge';
   const timestamp = new Date().toISOString();
   const action = body.action;
+  const requestedMode: LabExecutionMode = body.mode === 'live' ? 'live' : 'sandbox';
   const fido2AssertionId = (body.fido2_assertion_id || '').trim().slice(0, 128);
   const cisoCosignVerified = body.ciso_cosign_verified === true;
 
@@ -119,10 +189,61 @@ export async function onRequestPost(context: {
     );
   }
 
+  let executionMode:
+    | 'sandbox'
+    | 'live-gcp-iam'
+    | 'live-cloud-run-firestore'
+    | 'sandbox-fallback' = 'sandbox';
+  let fallbackReason: string | undefined;
+  let gcpIamMeta: Record<string, unknown> | undefined;
+  let liveIamLatencyMs: number | undefined;
+
+  if (requestedMode === 'live') {
+    if (action === 'TIER_2_IAM_DENY' || action === 'RESET') {
+      const saEmail = context.env.AGENT_RUNTIME_SA_EMAIL?.trim();
+      if (!saEmail) {
+        executionMode = 'sandbox-fallback';
+        fallbackReason = 'AGENT_RUNTIME_SA_EMAIL is unset; falling back to sandbox mode.';
+      } else {
+        const accessToken = await getGcpAccessToken(context.env);
+        if (!accessToken) {
+          executionMode = 'sandbox-fallback';
+          fallbackReason = 'GCP Application Default Credentials unavailable; falling back to sandbox mode.';
+        } else {
+          const iamResult = await callGcpServiceAccountToggle({
+            operation: action === 'TIER_2_IAM_DENY' ? 'disable' : 'enable',
+            saEmail,
+            projectId: context.env.GCP_PROJECT_ID,
+            accessToken
+          });
+          if (iamResult.ok) {
+            executionMode = 'live-gcp-iam';
+            liveIamLatencyMs = iamResult.latencyMs;
+            gcpIamMeta = {
+              rpc: iamResult.rpc,
+              target_sa_email: iamResult.targetSaEmail,
+              sa_state: action === 'TIER_2_IAM_DENY' ? 'DISABLED' : 'ENABLED',
+              http_status: iamResult.httpStatus,
+              latency_ms: iamResult.latencyMs
+            };
+          } else {
+            executionMode = 'sandbox-fallback';
+            fallbackReason =
+              iamResult.errorReason || 'GCP IAM service account mutation failed; falling back to sandbox mode.';
+          }
+        }
+      }
+    } else {
+      // TIER_1_MCP_FREEZE and TIER_3_GLOBAL_BREAKER state are enforced in Cloud Run / Firestore
+      executionMode = 'live-cloud-run-firestore';
+    }
+  }
+
   const iamDenyPolicy =
     action === 'TIER_2_IAM_DENY' || action === 'TIER_3_GLOBAL_BREAKER'
       ? {
           Version: '2012-10-17',
+          ...(gcpIamMeta ? { gcp_iam: gcpIamMeta } : {}),
           Statement: [
             {
               Sid: 'AgenticRuntimeQuarantineDenyAll',
@@ -141,20 +262,23 @@ export async function onRequestPost(context: {
       : null;
 
   const containmentMs =
-    action === 'TIER_1_MCP_FREEZE'
+    liveIamLatencyMs ??
+    (action === 'TIER_1_MCP_FREEZE'
       ? 38
       : action === 'TIER_2_IAM_DENY'
         ? 112
         : action === 'TIER_3_GLOBAL_BREAKER'
           ? 185
-          : 0;
+          : 0);
 
   const record = {
     session_id: sessionId,
+    execution_mode: executionMode,
     kill_switch_tier: action,
     ciso_cosign_verified: action === 'TIER_3_GLOBAL_BREAKER' ? true : false,
     fido2_assertion_id: action === 'TIER_3_GLOBAL_BREAKER' ? fido2AssertionId : null,
     containment_ms: containmentMs,
+    ...(gcpIamMeta ? { gcp_iam: gcpIamMeta } : {}),
     updated_at: timestamp
   };
 
@@ -176,6 +300,9 @@ export async function onRequestPost(context: {
     {
       status: action === 'RESET' ? 'FLEET_RESTORED' : `${action}_ACTIVE`,
       http_status: 200,
+      execution_mode: executionMode,
+      fallback_reason: fallbackReason,
+      gcp_iam: gcpIamMeta,
       action,
       containment_ms: containmentMs,
       iam_deny_policy: iamDenyPolicy,
@@ -185,8 +312,12 @@ export async function onRequestPost(context: {
       timestamp,
       message:
         action === 'RESET'
-          ? 'Kill switchboard reset to normal operating posture.'
-          : `${action} executed in ${containmentMs}ms.`
+          ? executionMode === 'live-gcp-iam'
+            ? `Kill switchboard reset: GCP IAM SA ${context.env.AGENT_RUNTIME_SA_EMAIL} re-enabled via projects.serviceAccounts.enable.`
+            : 'Kill switchboard reset to normal operating posture.'
+          : executionMode === 'live-gcp-iam'
+            ? `${action} executed in ${containmentMs}ms: GCP IAM SA ${context.env.AGENT_RUNTIME_SA_EMAIL} disabled via projects.serviceAccounts.disable.`
+            : `${action} executed in ${containmentMs}ms.`
     },
     200
   );

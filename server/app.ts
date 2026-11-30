@@ -25,6 +25,12 @@ export function createCloudRunApp(options?: {
     labSlug: 'secops-resilience',
     env: options?.env,
     kv: options?.kv,
+    extraEnv: {
+      GCP_PROJECT_ID: process.env.GCP_PROJECT_ID,
+      GCP_REGION: process.env.GCP_REGION,
+      VERTEX_MODEL: process.env.VERTEX_MODEL || 'gemini-2.5-flash-lite',
+      AGENT_RUNTIME_SA_EMAIL: process.env.AGENT_RUNTIME_SA_EMAIL
+    },
     registerRoutes(app, wrap) {
       app.get('/api/secops-resilience/prs', wrap(prsGet));
       app.post('/api/secops-resilience/verify-bom', wrap(verifyBomPost));

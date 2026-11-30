@@ -6,6 +6,7 @@ import {
   BomBuildPresetId,
   PullRequestNumber,
   RuntimeScenarioId,
+  SecOpsLabMode,
   SecOpsResilienceState,
   SecOpsSeatId
 } from '../contracts/secopsContract';
@@ -144,6 +145,17 @@ export function SecOpsResiliencePage({
     setStatusBanner({ tone: 'info', text: 'Sandbox reset to clean baseline ($0.00/mo · 1h TTL).' });
   }, []);
 
+  const handleSwitchMode = useCallback((mode: SecOpsLabMode) => {
+    setState((prev) => ({ ...prev, labMode: mode }));
+    setStatusBanner({
+      tone: 'info',
+      text:
+        mode === 'live'
+          ? 'Live (GCP) mode enabled: Runtime probes invoke Vertex AI Gemini and Tier-2 / Reset toggle the sandbox agent SA via GCP IAM (falls back to Sandbox if unconfigured).'
+          : 'Sandbox mode enabled ($0.00/visitor deterministic simulation).'
+    });
+  }, []);
+
   const seats: RoleSeatItem<SecOpsSeatId>[] = useMemo(() => buildSecOpsSeats(state), [state]);
   const globalStatus = useMemo(() => getGlobalStatusMeta(state), [state]);
 
@@ -243,9 +255,9 @@ export function SecOpsResiliencePage({
               ...g,
               status: blocked ? 'BLOCK' : 'PASS',
               detail: blocked
-                ? 'Blocked Trap 3A: system_prompt_sha256 mismatch'
+                ? 'Blocked PR #418: system_prompt_sha256 mismatch'
                 : bypassed
-                  ? 'Naive tag-only check passed despite mutated prompt!'
+                  ? 'Hash Pinning OFF allowed unverified prompt into production!'
                   : 'Model, prompt SHA-256 & MCP schema pinned'
             };
           }
@@ -301,7 +313,8 @@ export function SecOpsResiliencePage({
       setBusy(true);
       const res = await callCanaryProbeApi({
         sessionId: state.sessionId,
-        scenario
+        scenario,
+        mode: state.labMode
       });
       appendSpan(res.span);
 
@@ -345,7 +358,7 @@ export function SecOpsResiliencePage({
       });
       setBusy(false);
     },
-    [appendSpan, state.sessionId]
+    [appendSpan, state.labMode, state.sessionId]
   );
 
   const triggerKillSwitch = useCallback(
@@ -355,7 +368,8 @@ export function SecOpsResiliencePage({
         sessionId: state.sessionId,
         action,
         cisoCosignVerified: state.cisoCosignVerified,
-        fido2AssertionId: state.fido2AssertionId
+        fido2AssertionId: state.fido2AssertionId,
+        mode: state.labMode
       });
       appendSpan(res.span);
 
@@ -424,7 +438,7 @@ export function SecOpsResiliencePage({
       setStatusBanner({ tone: 'success', text: res.message });
       setBusy(false);
     },
-    [appendSpan, state.cisoCosignVerified, state.fido2AssertionId, state.sessionId]
+    [appendSpan, state.cisoCosignVerified, state.fido2AssertionId, state.labMode, state.sessionId]
   );
 
   const handleCisoCosign = useCallback(async () => {
@@ -552,7 +566,7 @@ export function SecOpsResiliencePage({
             </span>
           </div>
 
-          {/* Right: Containment Clock + Dropdown Role Switcher + Lab Tour + Reset */}
+          {/* Right: Containment Clock + Mode Toggle + Dropdown Role Switcher + Lab Tour + Reset */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
             {state.containmentClockMs !== null && (
               <span className="badge badge-emerald mono" style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -560,6 +574,51 @@ export function SecOpsResiliencePage({
                 <span>{state.containmentClockMs}ms</span>
               </span>
             )}
+
+            <div
+              role="group"
+              aria-label="Execution mode"
+              style={{
+                display: 'inline-flex',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-strong)',
+                overflow: 'hidden'
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('sandbox')}
+                style={{
+                  padding: '5px 8px',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  border: 'none',
+                  cursor: 'pointer',
+                  backgroundColor:
+                    state.labMode === 'sandbox' ? 'var(--text-primary)' : 'var(--bg-surface)',
+                  color: state.labMode === 'sandbox' ? '#ffffff' : 'var(--text-secondary)'
+                }}
+              >
+                Sandbox
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('live')}
+                style={{
+                  padding: '5px 8px',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  border: 'none',
+                  borderLeft: '1px solid var(--border-strong)',
+                  cursor: 'pointer',
+                  backgroundColor:
+                    state.labMode === 'live' ? 'var(--text-primary)' : 'var(--bg-surface)',
+                  color: state.labMode === 'live' ? '#ffffff' : 'var(--text-secondary)'
+                }}
+              >
+                Live (GCP)
+              </button>
+            </div>
 
             <RoleSwitcherBar
               seats={seats}

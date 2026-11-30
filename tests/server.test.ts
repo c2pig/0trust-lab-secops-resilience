@@ -396,4 +396,85 @@ describe('Lab 3 Cloud Run Adapter — Security Invariants & API Flow', () => {
     const invalidActionBody = (await invalidActionRes.json()) as { error: string };
     assert.equal(invalidActionBody.error, 'INVALID_ACTION');
   });
+
+  it('wires GCP Vertex AI and GCP IAM Tier-2 quarantine through Cloud Run adapter in live mode', async () => {
+    const originalFetch = globalThis.fetch;
+    const prevEnv = {
+      GCP_PROJECT_ID: process.env.GCP_PROJECT_ID,
+      GCP_REGION: process.env.GCP_REGION,
+      VERTEX_MODEL: process.env.VERTEX_MODEL,
+      AGENT_RUNTIME_SA_EMAIL: process.env.AGENT_RUNTIME_SA_EMAIL
+    };
+
+    process.env.GCP_PROJECT_ID = 'proj-0trust-live';
+    process.env.GCP_REGION = 'us-central1';
+    process.env.VERTEX_MODEL = 'gemini-2.5-flash-lite';
+    process.env.AGENT_RUNTIME_SA_EMAIL = 'sa-secops-resilience-agent@proj-0trust-live.iam.gserviceaccount.com';
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('metadata.google.internal')) {
+        return new Response(JSON.stringify({ access_token: 'adc-cloud-run-token' }), { status: 200 });
+      }
+      if (url.includes('aiplatform.googleapis.com')) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [{ functionCall: { name: 'recursive_tool_loop', args: { depth: 47 } } }]
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('iam.googleapis.com')) {
+        return new Response('{}', { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = createCloudRunApp({
+        kv: new MemoryKvAdapter({ labSlug: 'secops-resilience' })
+      });
+
+      const probeRes = await app.request('http://127.0.0.1:8080/api/secops-resilience/canary-probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': 'live-server-e2e' },
+        body: JSON.stringify({ mode: 'live', scenario: 'CLEAN_TICKET' })
+      });
+      assert.equal(probeRes.status, 423);
+      const probeData = (await probeRes.json()) as {
+        execution_mode: string;
+        recommended_tier: string;
+        matched_rules: string[];
+      };
+      assert.equal(probeData.execution_mode, 'live-gcp-vertex');
+      assert.equal(probeData.recommended_tier, 'TIER_2_IAM_DENY');
+      assert.ok(probeData.matched_rules.includes('VELOCITY-GUARD-50USD-MIN'));
+
+      const ksRes = await app.request('http://127.0.0.1:8080/api/secops-resilience/kill-switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': 'live-server-e2e' },
+        body: JSON.stringify({ mode: 'live', action: 'TIER_2_IAM_DENY' })
+      });
+      assert.equal(ksRes.status, 200);
+      const ksData = (await ksRes.json()) as {
+        execution_mode: string;
+        gcp_iam: { rpc: string; sa_state: string };
+      };
+      assert.equal(ksData.execution_mode, 'live-gcp-iam');
+      assert.equal(ksData.gcp_iam.rpc, 'projects.serviceAccounts.disable');
+      assert.equal(ksData.gcp_iam.sa_state, 'DISABLED');
+    } finally {
+      globalThis.fetch = originalFetch;
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });

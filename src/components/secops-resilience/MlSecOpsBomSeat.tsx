@@ -69,12 +69,12 @@ export function MlSecOpsBomSeat({
   const statusPill = isBlocked3A
     ? { label: `Blocked PR #${pr.prNumber} (403)`, bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
     : isBypassed
-      ? { label: 'Drift Bypassed (Tag-Only)', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
+      ? { label: 'Unverified Prompt Live', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
       : isAttested
-        ? { label: 'AI-BOM Attested', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
+        ? { label: 'PR #419 Live (Verified)', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
         : enforceHashPinning
-          ? { label: 'Pinning Armed', bg: '#1e3a8a', fg: '#93c5fd', border: '#1d4ed8' }
-          : { label: 'Tag-Only (Exposed)', bg: '#451a03', fg: '#fcd34d', border: '#92400e' };
+          ? { label: 'Hash Pinning: ON', bg: '#1e3a8a', fg: '#93c5fd', border: '#1d4ed8' }
+          : { label: 'Hash Pinning: OFF', bg: '#451a03', fg: '#fcd34d', border: '#92400e' };
 
   const rekorIndex =
     lastRekorEntry && typeof lastRekorEntry.logIndex === 'number'
@@ -169,7 +169,7 @@ export function MlSecOpsBomSeat({
             Branch Protection
           </div>
           <div style={{ fontSize: '13.5px', fontWeight: 700, marginTop: '2px' }}>
-            {enforceHashPinning ? 'AI-BOM SHA-256 Pinning' : 'Mutable Tag-Only (Legacy)'}
+            {enforceHashPinning ? 'Hash Pinning: ON' : 'Hash Pinning: OFF'}
           </div>
         </div>
         <div>
@@ -190,8 +190,10 @@ export function MlSecOpsBomSeat({
             }}
           >
             {deployedBuild
-              ? `PR #${deployedBuild.prNumber} (${deployedBuild.status === 'DRIFTED_BYPASS' ? 'Drifted!' : 'Attested'})`
-              : 'v1.4.1 Baseline (Pending)'}
+              ? deployedBuild.status === 'DRIFTED_BYPASS'
+                ? `PR #${deployedBuild.prNumber} Live (Unverified Prompt)`
+                : `PR #${deployedBuild.prNumber} Live (Verified)`
+              : 'No New Release Deployed'}
           </div>
         </div>
         <div>
@@ -378,7 +380,7 @@ export function MlSecOpsBomSeat({
               }}
             >
               <Play size={14} />
-              <span>Run CI/CD &amp; Deploy PR #{pr.prNumber}</span>
+              <span>Merge &amp; Deploy PR #{pr.prNumber}</span>
             </button>
           </div>
 
@@ -499,10 +501,7 @@ export function MlSecOpsBomSeat({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                  <span className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                    Tip: Check &quot;Branch Protection&quot; or run &quot;CI/CD Pipeline&quot; to test admission.
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -564,7 +563,7 @@ export function MlSecOpsBomSeat({
                 >
                   {buildLogs.length === 0 ? (
                     <div style={{ color: '#94a3b8' }}>
-                      $ awaiting pipeline run — click &quot;Run CI/CD &amp; Deploy PR #{pr.prNumber}&quot; above.
+                      $ awaiting pipeline run — click &quot;Merge &amp; Deploy PR #{pr.prNumber}&quot; above.
                     </div>
                   ) : (
                     buildLogs.map((line, i) => (
@@ -605,11 +604,11 @@ export function MlSecOpsBomSeat({
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
                       <CheckCircle2 size={15} />
                       {isBypassed
-                        ? `PR #${pr.prNumber} bypassed tag-only admission and deployed drifted prompt to production!`
-                        : `PR #${pr.prNumber} attested and deployed cleanly to agent-erp-support-01.`}
+                        ? `PR #${pr.prNumber} deployed with Hash Pinning OFF and an unverified prompt to production!`
+                        : `PR #${pr.prNumber} verified and deployed cleanly to agent-erp-support-01.`}
                     </span>
                     <button type="button" onClick={onSwitchToSoc} className="btn btn-sm btn-dark">
-                      <span>Open SOC War Room (Nadia Morales)</span>
+                      <span>Open Live Agent (Nadia)</span>
                       <ArrowRight size={13} />
                     </button>
                   </div>
@@ -671,7 +670,7 @@ export function MlSecOpsBomSeat({
                     </div>
                   </div>
                   <span className={`badge ${enforceHashPinning ? 'badge-emerald' : 'badge-amber'}`}>
-                    {enforceHashPinning ? 'ENFORCED' : 'TAG-ONLY'}
+                    {enforceHashPinning ? 'ON' : 'OFF'}
                   </span>
                 </label>
 
