@@ -22,10 +22,10 @@ flowchart LR
 
 ## Components & Contracts
 
-1. **Persona Seats (3) & Modular UI (`src/pages/SecOpsResiliencePage.tsx` + `src/components/secops-resilience/`)**:
-   - `mlsecops` (**Kieran Patel** — `MlSecOpsBomSeat.tsx`): CI/CD & CycloneDX AI-BOM Gate (Model Digest, System Prompt SHA-256, MCP Schema Hash, Sigstore Cosign OIDC).
-   - `soc-commander` (**Nadia Morales** — `SocKillSwitchSeat.tsx`): Runtime War Room operating `CUST-CANARY-999` tripwire probes, runaway velocity guards (`>$50/min`), and the 3-Tier Kill Switchboard.
-   - `ciso-cosigner` (**Morgan Vance** — `CisoDualCustodySeat.tsx`): Dual-custody hardware FIDO2 WebAuthn co-signer required for Tier 3 Global Fleet Circuit Breaker.
+1. **Persona Seats (3) & Immersive Enterprise Consoles (`src/pages/SecOpsResiliencePage.tsx` + `src/components/secops-resilience/`)**:
+   - `mlsecops` (**Kieran Patel** — `MlSecOpsBomSeat.tsx`): GitHub PR Queue (`PR #418` drifted vs `PR #419` attested) with System Prompt Diff, 5-Gate CI/CD Pipeline + console logs, and Branch Protection hash-pinning ruleset that promotes `deployedBuild` to runtime.
+   - `soc-commander` (**Nadia Morales** — `SocKillSwitchSeat.tsx`): LLM Runtime Observability & Kill-Switchboard displaying Kieran's `deployedBuild`, LLM→MCP tool-call trace, `CUST-CANARY-999` tripwire probes, runaway velocity guards (`>$50/min`), and the 3-Tier Kill Switchboard.
+   - `ciso-cosigner` (**Morgan Vance** — `CisoDualCustodySeat.tsx`): Hardware Break-Glass Approval Vault using in-browser WebCrypto ECDSA P-256 dual-custody co-signing required for Tier 3 Global Fleet Circuit Breaker.
 
 2. **Cloud Run API Endpoints (`server/app.ts` → synced `server/runtime.ts`, wrapping `functions/api/secops-resilience/`)**:
    - `server/app.ts` is a thin lab-specific route wrapper calling `createBaseLabApp` from the canonical synced `server/runtime.ts` (synced from `0trust.dev/templates/lab-runtime/` alongside `server/kvAdapter.ts`, `server/origin.ts`, `server/index.ts`, and the canonical multi-stage `Dockerfile`).
