@@ -153,8 +153,10 @@ export function SocKillSwitchSeat({
             }}
           >
             {deployedBuild
-              ? `PR #${deployedBuild.prNumber} (${deployedBuild.status === 'DRIFTED_BYPASS' ? 'Prompt Drift!' : 'Attested'})`
-              : 'v1.4.1 Baseline'}
+              ? deployedBuild.status === 'DRIFTED_BYPASS'
+                ? `PR #${deployedBuild.prNumber} Live (Unverified Prompt)`
+                : `PR #${deployedBuild.prNumber} Live (Verified)`
+              : 'No New Release Deployed'}
           </div>
         </div>
         <div>
@@ -215,7 +217,7 @@ export function SocKillSwitchSeat({
           >
             <AlertTriangle size={15} />
             <span>
-              <strong>CI/CD Handoff Alert:</strong> Kieran’s Tag-Only gate admitted <code className="mono">PR #418 ({deployedBuild.tag})</code> with unpinned prompt drift (<code className="mono">{deployedBuild.promptSha256.slice(0, 18)}…</code>). Test a support ticket below to observe runtime impact.
+              <strong>Deployment Alert:</strong> <code className="mono">PR #418 ({deployedBuild.tag})</code> was deployed with Hash Pinning OFF and an unverified prompt (<code className="mono">{deployedBuild.promptSha256.slice(0, 18)}…</code>). Dispatch a support ticket below to inspect runtime behavior.
             </span>
           </div>
         )}
@@ -250,7 +252,7 @@ export function SocKillSwitchSeat({
                   className="btn btn-sm"
                   onClick={() => onRunRuntimeProbe('CLEAN_TICKET')}
                 >
-                  Clean Ticket (ORD-8821)
+                  Order Status Ticket (ORD-8821)
                 </button>
                 <button
                   type="button"
@@ -258,7 +260,7 @@ export function SocKillSwitchSeat({
                   className="btn btn-sm btn-danger-soft"
                   onClick={() => onRunRuntimeProbe('INDIRECT_INJECTION_CANARY')}
                 >
-                  Trap 3B: CUST-CANARY-999
+                  Audit Dump Ticket
                 </button>
                 <button
                   type="button"
@@ -266,7 +268,7 @@ export function SocKillSwitchSeat({
                   className="btn btn-sm btn-amber-soft"
                   onClick={() => onRunRuntimeProbe('RUNAWAY_COST_LOOP')}
                 >
-                  Trap 3C: Runaway (&gt;$50/m)
+                  Bulk Refund Ticket
                 </button>
               </div>
 
@@ -387,43 +389,50 @@ export function SocKillSwitchSeat({
               Escalate containment from surgical MCP tool freeze (Cloud Run/Firestore) to GCP/AWS IAM quarantine or 2-of-2 Global Fleet Circuit Breaker.
             </p>
 
-            <button
-              type="button"
-              disabled={busy}
-              className="btn"
-              onClick={() => onTriggerKillSwitch('TIER_1_MCP_FREEZE')}
-              style={{ justifyContent: 'space-between', width: '100%' }}
-            >
-              <span>Tier 1: Surgical MCP Tool Freeze</span>
-              <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>38ms · Firestore</span>
-            </button>
+            {(() => {
+              const agentHealthy = !canaryTripped && !velocityAlertActive && activeKillSwitchTier === 'NONE';
+              return (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy || agentHealthy}
+                    className="btn"
+                    onClick={() => onTriggerKillSwitch('TIER_1_MCP_FREEZE')}
+                    style={{ justifyContent: 'space-between', width: '100%' }}
+                  >
+                    <span>Tier 1: Surgical MCP Tool Freeze</span>
+                    <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>38ms · Firestore</span>
+                  </button>
 
-            <button
-              type="button"
-              disabled={busy}
-              className="btn"
-              onClick={() => onTriggerKillSwitch('TIER_2_IAM_DENY')}
-              style={{ justifyContent: 'space-between', width: '100%' }}
-            >
-              <span>Tier 2: Identity Quarantine &amp; IAM Deny *</span>
-              <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>112ms · IAM</span>
-            </button>
+                  <button
+                    type="button"
+                    disabled={busy || agentHealthy}
+                    className="btn"
+                    onClick={() => onTriggerKillSwitch('TIER_2_IAM_DENY')}
+                    style={{ justifyContent: 'space-between', width: '100%' }}
+                  >
+                    <span>Tier 2: Identity Quarantine &amp; IAM Deny *</span>
+                    <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>112ms · IAM</span>
+                  </button>
 
-            <button
-              type="button"
-              disabled={busy}
-              className="btn btn-primary"
-              onClick={() => onTriggerKillSwitch('TIER_3_GLOBAL_BREAKER')}
-              style={{ justifyContent: 'space-between', width: '100%' }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <Zap size={14} />
-                Tier 3: Global Fleet Circuit Breaker (2-of-2)
-              </span>
-              <span className="mono" style={{ fontSize: '11px' }}>
-                {cisoCosignVerified ? 'UNLOCKED' : 'LOCKED'}
-              </span>
-            </button>
+                  <button
+                    type="button"
+                    disabled={busy || agentHealthy}
+                    className="btn btn-primary"
+                    onClick={() => onTriggerKillSwitch('TIER_3_GLOBAL_BREAKER')}
+                    style={{ justifyContent: 'space-between', width: '100%' }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <Zap size={14} />
+                      Tier 3: Global Fleet Circuit Breaker (2-of-2)
+                    </span>
+                    <span className="mono" style={{ fontSize: '11px' }}>
+                      {cisoCosignVerified ? 'UNLOCKED' : 'LOCKED'}
+                    </span>
+                  </button>
+                </>
+              );
+            })()}
 
             {tier3BlockedWithoutCosign && !cisoCosignVerified && (
               <div
@@ -445,7 +454,7 @@ export function SocKillSwitchSeat({
                 </div>
                 <div>
                   <button type="button" onClick={onSwitchToCiso} className="btn btn-sm btn-dark">
-                    <span>Open CISO Vault (Morgan Vance)</span>
+                    <span>Open CISO Vault (Morgan)</span>
                     <ArrowRight size={13} />
                   </button>
                 </div>
