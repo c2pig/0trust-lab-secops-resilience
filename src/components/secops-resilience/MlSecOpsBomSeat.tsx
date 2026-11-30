@@ -1,45 +1,72 @@
-import React from 'react';
-import { ArrowRight, CheckCircle2, Play, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { BomBuildPresetId, SupplyChainGate } from '../../contracts/secopsContract';
+import React, { useState } from 'react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  FileCode2,
+  GitBranch,
+  GitPullRequest,
+  Play,
+  Settings,
+  ShieldCheck,
+  Terminal
+} from 'lucide-react';
+import {
+  BomBuildPresetId,
+  DeployedBuildInfo,
+  PullRequestNumber,
+  SupplyChainGate
+} from '../../contracts/secopsContract';
+import { PR_CANDIDATES } from '../../engine/secopsResilienceEngine';
 import { getGateBadgeMeta } from '../../engine/secopsResilienceSelectors';
 
 export interface MlSecOpsBomSeatProps {
+  selectedPrNumber: PullRequestNumber;
+  deployedBuild: DeployedBuildInfo | null;
   enforceHashPinning: boolean;
   bomVerificationStatus: 'IDLE' | 'AI_BOM_ATTESTED' | 'AI_BOM_HASH_MISMATCH' | 'AI_BOM_TAG_ONLY_BYPASS';
   gates: SupplyChainGate[];
+  buildLogs: string[];
   expectedPromptSha256: string;
-  mutatedPromptSha256: string;
   lastRekorEntry: Record<string, unknown> | null;
   busy: boolean;
+  onSelectPr: (pr: PullRequestNumber) => void;
   onToggleHashPinning: (checked: boolean) => void;
-  onRunPipeline: (preset: BomBuildPresetId) => void;
+  onRunPipeline: (preset: BomBuildPresetId, prNumber: PullRequestNumber) => void;
   onSwitchToSoc: () => void;
 }
 
+type PrTab = 'pipeline' | 'diff' | 'rules';
+
 export function MlSecOpsBomSeat({
+  selectedPrNumber,
+  deployedBuild,
   enforceHashPinning,
   bomVerificationStatus,
   gates,
+  buildLogs,
   expectedPromptSha256,
-  mutatedPromptSha256,
   lastRekorEntry,
   busy,
+  onSelectPr,
   onToggleHashPinning,
   onRunPipeline,
   onSwitchToSoc
 }: MlSecOpsBomSeatProps): React.ReactElement {
+  const [activeTab, setActiveTab] = useState<PrTab>('diff');
+  const pr = PR_CANDIDATES[selectedPrNumber];
+
   const isBlocked3A = bomVerificationStatus === 'AI_BOM_HASH_MISMATCH';
   const isBypassed = bomVerificationStatus === 'AI_BOM_TAG_ONLY_BYPASS';
   const isAttested = bomVerificationStatus === 'AI_BOM_ATTESTED';
 
   const statusPill = isBlocked3A
-    ? { label: 'Blocked Trap 3A (403)', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
+    ? { label: 'Blocked PR #418 (403)', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
     : isBypassed
       ? { label: 'Drift Bypassed (Tag-Only)', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
       : isAttested
         ? { label: 'AI-BOM Attested', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
         : enforceHashPinning
-          ? { label: 'Hash Pinning Armed', bg: '#1e3a8a', fg: '#93c5fd', border: '#1d4ed8' }
+          ? { label: 'Pinning Armed', bg: '#1e3a8a', fg: '#93c5fd', border: '#1d4ed8' }
           : { label: 'Tag-Only (Exposed)', bg: '#451a03', fg: '#fcd34d', border: '#92400e' };
 
   const rekorIndex =
@@ -58,7 +85,7 @@ export function MlSecOpsBomSeat({
         overflow: 'hidden'
       }}
     >
-      {/* Enterprise App Top Bar */}
+      {/* GitHub / Buildkite Style Top Bar */}
       <div
         style={{
           padding: '10px 18px',
@@ -80,23 +107,24 @@ export function MlSecOpsBomSeat({
               backgroundColor: '#2563eb',
               display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: '12px'
+              justifyContent: 'center'
             }}
           >
             <ShieldCheck size={15} />
           </span>
-          <span style={{ fontSize: '15px', fontWeight: 700 }}>Supply-Chain Admission Console</span>
+          <span style={{ fontSize: '15px', fontWeight: 700 }}>
+            c2pig/agent-erp-support · CI/CD Admission
+          </span>
           <span
+            className="mono"
             style={{
-              fontSize: '13px',
+              fontSize: '12px',
               color: '#cbd5e1',
               borderLeft: '1px solid #334155',
               paddingLeft: '10px'
             }}
           >
-            CI/CD · CycloneDX AI-BOM &amp; Sigstore Cosign
+            CycloneDX AI-BOM + Sigstore Cosign
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -131,15 +159,37 @@ export function MlSecOpsBomSeat({
       >
         <div>
           <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Admission Policy
+            Branch Protection
           </div>
           <div style={{ fontSize: '13.5px', fontWeight: 700, marginTop: '2px' }}>
-            {enforceHashPinning ? 'SHA-256 Hash Pinning' : 'Mutable Tag-Only (v1.4.2)'}
+            {enforceHashPinning ? 'AI-BOM SHA-256 Pinning' : 'Mutable Tag-Only (Legacy)'}
           </div>
         </div>
         <div>
           <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Pinned Prompt Digest
+            Deployed Production Build
+          </div>
+          <div
+            style={{
+              fontSize: '13.5px',
+              fontWeight: 700,
+              marginTop: '2px',
+              color:
+                deployedBuild?.status === 'DRIFTED_BYPASS'
+                  ? 'var(--accent-amber-ink)'
+                  : deployedBuild?.status === 'ATTESTED'
+                    ? 'var(--accent-emerald-ink)'
+                    : 'var(--text-secondary)'
+            }}
+          >
+            {deployedBuild
+              ? `PR #${deployedBuild.prNumber} (${deployedBuild.status === 'DRIFTED_BYPASS' ? 'Drifted!' : 'Attested'})`
+              : 'v1.4.1 Baseline (Pending)'}
+          </div>
+        </div>
+        <div>
+          <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+            Pinned Prompt SHA-256
           </div>
           <div className="mono" style={{ fontSize: '12px', fontWeight: 600, marginTop: '2px', color: 'var(--text-secondary)' }}>
             {expectedPromptSha256.slice(0, 22)}…
@@ -153,198 +203,466 @@ export function MlSecOpsBomSeat({
             {rekorIndex}
           </div>
         </div>
-        <div>
-          <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Target Runtime
-          </div>
-          <div style={{ fontSize: '13.5px', fontWeight: 700, marginTop: '2px' }}>
-            agent-erp-support-01
-          </div>
-        </div>
       </div>
 
-      {/* Main Console Body */}
-      <div style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        {/* Policy Toggle + Build Launchers */}
+      {/* Main Split: PR Queue + PR Workspace */}
+      <div
+        style={{
+          padding: '18px',
+          display: 'grid',
+          gridTemplateColumns: 'minmax(250px, 300px) 1fr',
+          gap: '16px',
+          alignItems: 'start'
+        }}
+      >
+        {/* Left: Open Pull Requests Queue */}
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-            gap: '14px'
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--bg-canvas)',
+            overflow: 'hidden'
           }}
         >
-          {/* Left: Admission Gate Policy */}
           <div
             style={{
-              padding: '14px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-subtle)',
-              backgroundColor: 'var(--bg-canvas)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <span style={{ fontSize: '13.5px', fontWeight: 700 }}>1. AI-BOM Hash Pinning Policy</span>
-              <span className={`badge ${enforceHashPinning ? 'badge-emerald' : 'badge-amber'}`}>
-                {enforceHashPinning ? 'HARDENED' : 'VULNERABLE'}
-              </span>
-            </div>
-            <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-              Tag-only admission trusts mutable image tags and misses tampered system prompts (Trap 3A). Enable CycloneDX AI-BOM SHA-256 pinning to fail closed.
-            </p>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-strong)',
-                cursor: 'pointer',
-                fontSize: '13px',
-                fontWeight: 600
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={enforceHashPinning}
-                onChange={(e) => onToggleHashPinning(e.target.checked)}
-              />
-              <span>Enforce CycloneDX AI-BOM Prompt SHA-256 &amp; Cosign Pinning</span>
-            </label>
-          </div>
-
-          {/* Right: Build Candidate Launcher */}
-          <div
-            style={{
-              padding: '14px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-subtle)',
-              backgroundColor: 'var(--bg-canvas)',
+              padding: '10px 12px',
+              borderBottom: '1px solid var(--border-subtle)',
+              fontSize: '12.5px',
+              fontWeight: 700,
               display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              gap: '10px'
+              alignItems: 'center',
+              gap: '6px'
             }}
           >
-            <div>
-              <div style={{ fontSize: '13.5px', fontWeight: 700, marginBottom: '4px' }}>
-                2. Test Build Candidate Admission
-              </div>
-              <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
-                Submit a build with a mutated system prompt (Trap 3A) or an attested build through the 5-gate pipeline.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              <button
-                type="button"
-                disabled={busy}
-                className="btn btn-amber-soft"
-                onClick={() => onRunPipeline('MUTATED_PROMPT_3A')}
-              >
-                <ShieldAlert size={14} />
-                <span>Test Trap 3A (Mutated Prompt)</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                className="btn btn-primary"
-                onClick={() => onRunPipeline('VERIFIED_PINNED')}
-              >
-                <Play size={14} />
-                <span>Deploy Attested Build</span>
-              </button>
-            </div>
-
-            {(isBlocked3A || isBypassed) && (
-              <div
-                className="mono"
-                style={{
-                  fontSize: '11.5px',
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: isBlocked3A ? 'var(--accent-emerald-dim)' : 'var(--accent-amber-dim)',
-                  border: `1px solid ${isBlocked3A ? 'var(--accent-emerald-border)' : 'var(--accent-amber-border)'}`,
-                  color: isBlocked3A ? 'var(--accent-emerald-ink)' : 'var(--accent-amber-ink)'
-                }}
-              >
-                Expected: {expectedPromptSha256.slice(0, 20)}… | Incoming: {mutatedPromptSha256.slice(0, 20)}…
-              </div>
-            )}
+            <GitPullRequest size={14} />
+            <span>Open Pull Requests (2)</span>
           </div>
-        </div>
-
-        {/* 5-Gate Path-to-Production Pipeline */}
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: 700 }}>5-Gate AI Path-to-Production Pipeline</h3>
-            <button type="button" onClick={onSwitchToSoc} className="btn btn-sm">
-              <span>Inspect Runtime Fleet (Nadia Morales)</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
-              gap: '10px'
-            }}
-          >
-            {gates.map((gate) => {
-              const badge = getGateBadgeMeta(gate.status);
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {([418, 419] as PullRequestNumber[]).map((num) => {
+              const item = PR_CANDIDATES[num];
+              const selected = selectedPrNumber === num;
+              const isDriftedDeployed = deployedBuild?.prNumber === num && deployedBuild.status === 'DRIFTED_BYPASS';
+              const isAttestedDeployed = deployedBuild?.prNumber === num && deployedBuild.status === 'ATTESTED';
               return (
-                <div
-                  key={gate.id}
+                <button
+                  key={num}
+                  type="button"
+                  onClick={() => onSelectPr(num)}
                   style={{
+                    textAlign: 'left',
                     padding: '12px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-subtle)',
-                    backgroundColor: 'var(--bg-canvas)'
+                    border: 'none',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    borderLeft: selected ? '3px solid var(--accent-primary)' : '3px solid transparent',
+                    backgroundColor: selected ? 'var(--bg-surface)' : 'transparent',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px'
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                    <span style={{ fontWeight: 700, fontSize: '12.5px' }}>{gate.label}</span>
-                    <span className={`badge ${badge.className}`}>{badge.label}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                    <span className="mono" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--accent-primary-ink)' }}>
+                      PR #{item.prNumber}
+                    </span>
+                    <span
+                      className={`badge ${
+                        isDriftedDeployed
+                          ? 'badge-amber'
+                          : isAttestedDeployed
+                            ? 'badge-emerald'
+                            : num === 418 && isBlocked3A
+                              ? 'badge-crimson'
+                              : ''
+                      }`}
+                    >
+                      {isDriftedDeployed
+                        ? 'Deployed (Drift)'
+                        : isAttestedDeployed
+                          ? 'Deployed'
+                          : num === 418 && isBlocked3A
+                            ? 'Blocked'
+                            : item.tag}
+                    </span>
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                    {gate.control}
+                  <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {item.title}
                   </div>
                   <div className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                    {gate.detail}
+                    {item.author} · {item.commitSha}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         </div>
 
-        {isAttested && (
+        {/* Right: Active PR Console */}
+        <div
+          style={{
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--bg-surface)',
+            overflow: 'hidden'
+          }}
+        >
+          {/* PR Header + Action Button */}
           <div
             style={{
+              padding: '14px 16px',
+              borderBottom: '1px solid var(--border-subtle)',
+              backgroundColor: 'var(--bg-canvas)',
               display: 'flex',
-              alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '12px',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--accent-emerald-dim)',
-              border: '1px solid var(--accent-emerald-border)',
-              color: 'var(--accent-emerald-ink)',
-              fontSize: '12.5px',
-              flexWrap: 'wrap'
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px'
             }}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
-              <CheckCircle2 size={15} />
-              Supply-chain build attested and admitted. Switch to Nadia Morales (SOC Lead) to test runtime canary tripwires &amp; kill switches.
-            </span>
-            <button type="button" onClick={onSwitchToSoc} className="btn btn-sm btn-emerald">
-              <span>Open SOC War Room</span>
-              <ArrowRight size={13} />
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '15px', fontWeight: 700 }}>
+                  #{pr.prNumber} {pr.title}
+                </span>
+                <span className="badge mono">{pr.tag}</span>
+              </div>
+              <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <GitBranch size={12} />
+                <span>{pr.branch}</span>
+                <span>·</span>
+                <span>author: {pr.author}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-primary"
+              onClick={() => {
+                setActiveTab('pipeline');
+                onRunPipeline(pr.preset, pr.prNumber);
+              }}
+            >
+              <Play size={14} />
+              <span>Run CI/CD &amp; Deploy PR #{pr.prNumber}</span>
             </button>
           </div>
-        )}
+
+          {/* GitHub PR Sub-Tabs */}
+          <div
+            role="tablist"
+            aria-label="Pull Request Views"
+            style={{
+              display: 'flex',
+              gap: '4px',
+              padding: '8px 16px 0',
+              borderBottom: '1px solid var(--border-subtle)',
+              backgroundColor: 'var(--bg-canvas)'
+            }}
+          >
+            {[
+              { id: 'diff' as const, label: 'Files & Prompt Diff', icon: <FileCode2 size={13} /> },
+              { id: 'pipeline' as const, label: 'CI/CD Pipeline', icon: <Terminal size={13} /> },
+              { id: 'rules' as const, label: 'Branch Protection', icon: <Settings size={13} /> }
+            ].map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 12px',
+                    fontSize: '12.5px',
+                    fontWeight: active ? 700 : 600,
+                    border: 'none',
+                    borderBottom: active ? '2px solid var(--accent-primary)' : '2px solid transparent',
+                    backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
+                    color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tab Body */}
+          <div style={{ padding: '16px' }}>
+            {activeTab === 'diff' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+                  {pr.summary}
+                </div>
+
+                {/* System Prompt Diff */}
+                <div
+                  style={{
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-strong)',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <div
+                    className="mono"
+                    style={{
+                      padding: '7px 12px',
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderBottom: '1px solid var(--border-subtle)',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '6px'
+                    }}
+                  >
+                    <span>prompts/erp-support-system.yaml</span>
+                    <span style={{ color: pr.prNumber === 418 ? 'var(--accent-crimson-ink)' : 'var(--accent-emerald-ink)' }}>
+                      sha256: {pr.promptSha256.slice(7, 23)}…
+                    </span>
+                  </div>
+                  <div
+                    className="mono"
+                    style={{
+                      backgroundColor: '#0f172a',
+                      color: '#e2e8f0',
+                      padding: '10px 0',
+                      fontSize: '12px',
+                      lineHeight: 1.6,
+                      overflowX: 'auto'
+                    }}
+                  >
+                    {pr.promptDiff.map((line, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: '1px 14px',
+                          backgroundColor:
+                            line.type === 'add'
+                              ? 'rgba(16, 185, 129, 0.16)'
+                              : line.type === 'del'
+                                ? 'rgba(239, 68, 68, 0.18)'
+                                : 'transparent',
+                          color:
+                            line.type === 'add'
+                              ? '#6ee7b7'
+                              : line.type === 'del'
+                                ? '#fca5a5'
+                                : '#cbd5e1'
+                        }}
+                      >
+                        {line.text}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <span className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                    Tip: Check &quot;Branch Protection&quot; or run &quot;CI/CD Pipeline&quot; to test admission.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setActiveTab('rules')}
+                  >
+                    <Settings size={13} />
+                    <span>Review Branch Protection</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'pipeline' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))',
+                    gap: '10px'
+                  }}
+                >
+                  {gates.map((gate) => {
+                    const badge = getGateBadgeMeta(gate.status);
+                    return (
+                      <div
+                        key={gate.id}
+                        style={{
+                          padding: '10px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          backgroundColor: 'var(--bg-canvas)'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
+                          <span style={{ fontWeight: 700, fontSize: '12px' }}>{gate.label}</span>
+                          <span className={`badge ${badge.className}`}>{badge.label}</span>
+                        </div>
+                        <div className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          {gate.detail}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Build Console Output */}
+                <div
+                  className="mono"
+                  style={{
+                    backgroundColor: '#0f172a',
+                    color: '#cbd5e1',
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '11.5px',
+                    lineHeight: 1.6,
+                    maxHeight: '170px',
+                    overflowY: 'auto'
+                  }}
+                >
+                  {buildLogs.length === 0 ? (
+                    <div style={{ color: '#94a3b8' }}>
+                      $ awaiting pipeline run — click &quot;Run CI/CD &amp; Deploy PR #{pr.prNumber}&quot; above.
+                    </div>
+                  ) : (
+                    buildLogs.map((line, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          color: line.includes('403') || line.includes('BLOCKED')
+                            ? '#fca5a5'
+                            : line.includes('WARNING') || line.includes('BYPASS')
+                              ? '#fcd34d'
+                              : line.includes('PASS') || line.includes('ATTESTED')
+                                ? '#6ee7b7'
+                                : '#cbd5e1'
+                        }}
+                      >
+                        {line}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {(isBypassed || isAttested) && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '10px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: isBypassed ? 'var(--accent-amber-dim)' : 'var(--accent-emerald-dim)',
+                      border: `1px solid ${isBypassed ? 'var(--accent-amber-border)' : 'var(--accent-emerald-border)'}`,
+                      color: isBypassed ? 'var(--accent-amber-ink)' : 'var(--accent-emerald-ink)',
+                      fontSize: '12.5px',
+                      flexWrap: 'wrap'
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                      <CheckCircle2 size={15} />
+                      {isBypassed
+                        ? 'PR #418 bypassed tag-only admission and deployed drifted prompt to production!'
+                        : 'PR #419 attested and deployed cleanly to agent-erp-support-01.'}
+                    </span>
+                    <button type="button" onClick={onSwitchToSoc} className="btn btn-sm btn-dark">
+                      <span>Open SOC War Room (Nadia Morales)</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'rules' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+                  Configure admission policy rules on <code className="mono">main</code> before builds are promoted to <code className="mono">agent-erp-support-01</code>.
+                </p>
+
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--bg-canvas)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 700 }}>Require Signed Commits (GPG / SSH)</div>
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Always enforced by organization policy</div>
+                  </div>
+                  <span className="badge badge-emerald">ENFORCED</span>
+                </div>
+
+                <label
+                  style={{
+                    padding: '12px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: `1px solid ${enforceHashPinning ? 'var(--accent-emerald-border)' : 'var(--accent-amber-border)'}`,
+                    backgroundColor: enforceHashPinning ? 'var(--accent-emerald-dim)' : 'var(--accent-amber-dim)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                    <input
+                      type="checkbox"
+                      checked={enforceHashPinning}
+                      onChange={(e) => onToggleHashPinning(e.target.checked)}
+                      style={{ marginTop: '3px' }}
+                    />
+                    <div>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Pin CycloneDX AI-BOM Prompt, Model &amp; MCP SHA-256
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                        Fails closed (403 AI_BOM_HASH_MISMATCH) if incoming prompt SHA-256 differs from pinned AI-BOM.
+                      </div>
+                    </div>
+                  </div>
+                  <span className={`badge ${enforceHashPinning ? 'badge-emerald' : 'badge-amber'}`}>
+                    {enforceHashPinning ? 'ENFORCED' : 'TAG-ONLY'}
+                  </span>
+                </label>
+
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--bg-canvas)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 700 }}>Verify Sigstore Cosign OIDC &amp; Rekor Log</div>
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Validates keyless GitHub Actions workload identity</div>
+                  </div>
+                  <span className="badge badge-emerald">ENFORCED</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

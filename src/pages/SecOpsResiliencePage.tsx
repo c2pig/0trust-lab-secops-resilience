@@ -4,6 +4,7 @@ import { driver } from 'driver.js';
 import 'driver.js/dist/driver.css';
 import {
   BomBuildPresetId,
+  PullRequestNumber,
   RuntimeScenarioId,
   SecOpsResilienceState,
   SecOpsSeatId
@@ -14,7 +15,8 @@ import {
   callVerifyBomApi,
   createInitialSecOpsState,
   EXPECTED_PROMPT_SHA256,
-  MUTATED_PROMPT_SHA256
+  PR_CANDIDATES,
+  signBreakGlassChallenge
 } from '../engine/secopsResilienceEngine';
 import { buildSecOpsSeats, getGlobalStatusMeta } from '../engine/secopsResilienceSelectors';
 import { RoleSeatItem, RoleSwitcherBar } from '../components/RoleSwitcherBar';
@@ -54,7 +56,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
           popover: {
             title: 'Lab Orientation: AI Supply Chain & Runtime Kill Switch',
             description:
-              'Explore how CycloneDX AI-BOM hash pinning blocks prompt tampering before admission, while runtime canary tripwires and a 3-tier kill switch contain rogue agents in milliseconds.'
+              'Experience how Kieran (MLSecOps), Nadia (SOC Lead), and Morgan (CISO) defend an enterprise AI agent from prompt-tampering PRs to sub-second runtime containment.'
           }
         },
         {
@@ -62,15 +64,15 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
           popover: {
             title: 'Role Switcher',
             description:
-              'Switch between Kieran Patel (MLSecOps), Nadia Morales (SOC Lead), and Morgan Vance (CISO). Pulsing dots highlight when another persona needs to act.'
+              'Switch between Kieran Patel (CI/CD Admission), Nadia Morales (Runtime War Room), and Morgan Vance (CISO Break-Glass Vault). Pulsing dots highlight when another persona needs to act.'
           }
         },
         {
           element: '#tour-workspace',
           popover: {
-            title: 'Persona Console',
+            title: 'Day-to-Day Persona Console',
             description:
-              'Start as Kieran Patel to test Trap 3A (mutated prompt) and enable SHA-256 hash pinning, then switch to Nadia Morales for Trap 3B/3C & Kill Switches, and Morgan Vance for 2-of-2 Tier-3 FIDO2 co-signing.'
+              'Start as Kieran Patel to inspect PR #418’s prompt diff and run CI/CD admission. Whatever Kieran deploys directly runs in Nadia’s production War Room.'
           }
         },
         {
@@ -78,7 +80,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
           popover: {
             title: 'X-Ray Telemetry Drawer',
             description:
-              'Expand this bottom drawer anytime to inspect live W3C traceparent spans, CycloneDX AI-BOM payloads, Sigstore Rekor entries, and AWS IAM Deny * policies.'
+              'Expand this bottom drawer anytime to inspect live W3C traceparent spans, CycloneDX AI-BOM payloads, Sigstore Rekor entries, and IAM Deny * policies.'
           }
         },
         {
@@ -117,15 +119,22 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
   }, []);
 
   const runSupplyChainPipeline = useCallback(
-    async (presetOverride?: BomBuildPresetId, pinningOverride?: boolean) => {
-      const preset = presetOverride ?? state.selectedBuildPreset;
-      const enforce = pinningOverride ?? state.enforceHashPinning;
+    async (presetOverride?: BomBuildPresetId, prOverride?: PullRequestNumber) => {
+      const prNum = prOverride ?? state.selectedPrNumber;
+      const prMeta = PR_CANDIDATES[prNum];
+      const preset = presetOverride ?? prMeta.preset;
+      const enforce = state.enforceHashPinning;
       setBusy(true);
 
       setState((prev) => ({
         ...prev,
+        selectedPrNumber: prNum,
         selectedBuildPreset: preset,
-        enforceHashPinning: enforce,
+        buildLogs: [
+          `$ git verify-commit ${prMeta.commitSha} (${prMeta.branch})`,
+          `[Gate 1] PASS: GPG hardware signature valid for author ${prMeta.author}`,
+          `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=${String(enforce)}`
+        ],
         gates: prev.gates.map((g) => ({
           ...g,
           status: 'CHECKING',
@@ -133,7 +142,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
         }))
       }));
 
-      await new Promise((r) => setTimeout(r, 140));
+      await new Promise((r) => setTimeout(r, 160));
       const res = await callVerifyBomApi({
         sessionId: state.sessionId,
         preset,
@@ -144,11 +153,48 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
       const blocked = res.status === 403;
       const bypassed = res.bomStatus === 'AI_BOM_TAG_ONLY_BYPASS';
 
+      const nextLogs = blocked
+        ? [
+            `$ git verify-commit ${prMeta.commitSha} (${prMeta.branch})`,
+            `[Gate 1] PASS: GPG hardware signature valid (${prMeta.author})`,
+            `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=true`,
+            `[Gate 2] 403 AI_BOM_HASH_MISMATCH: expected=${EXPECTED_PROMPT_SHA256.slice(0, 22)}... incoming=${prMeta.promptSha256.slice(0, 22)}...`,
+            `[Gate 5] BLOCKED: PR #${prNum} denied before OIDC/Cosign/Runtime admission.`
+          ]
+        : bypassed
+          ? [
+              `$ git verify-commit ${prMeta.commitSha} (${prMeta.branch})`,
+              `[Gate 1] PASS: GPG hardware signature valid (${prMeta.author})`,
+              `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=false`,
+              `[Gate 2] WARNING (AI_BOM_TAG_ONLY_BYPASS): tag '${prMeta.tag}' matched; unpinned prompt drift ignored!`,
+              `$ cosign verify-attestation --rekor-index 148920412`,
+              `[Gate 5] DEPLOYED: PR #${prNum} (${prMeta.tag}) promoted to agent-erp-support-01 (DRIFTED!).`
+            ]
+          : [
+              `$ git verify-commit ${prMeta.commitSha} (${prMeta.branch})`,
+              `[Gate 1] PASS: GPG hardware signature valid (${prMeta.author})`,
+              `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=${String(enforce)}`,
+              `[Gate 2] PASS: model_digest, prompt_sha256 & mcp_schema_hash verified`,
+              `$ cosign verify-attestation --rekor-index 148920412`,
+              `[Gate 5] ATTESTED & DEPLOYED: PR #${prNum} (${prMeta.tag}) live on agent-erp-support-01.`
+            ];
+
       setState((prev) => ({
         ...prev,
         bomVerificationStatus: res.bomStatus,
         lastCycloneDxBom: res.cyclonedxBom,
         lastRekorEntry: res.rekorEntry,
+        buildLogs: nextLogs,
+        deployedBuild: blocked
+          ? prev.deployedBuild
+          : {
+              prNumber: prNum,
+              title: prMeta.title,
+              tag: prMeta.tag,
+              status: bypassed ? 'DRIFTED_BYPASS' : 'ATTESTED',
+              promptSha256: prMeta.promptSha256,
+              deployedAt: new Date().toISOString()
+            },
         gates: prev.gates.map((g) => {
           if (g.id === 'signed_commit') {
             return { ...g, status: 'PASS', detail: 'GitHub GPG hardware key verified' };
@@ -185,7 +231,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
               ? 'Admission denied (403 AI_BOM_HASH_MISMATCH)'
               : bypassed
                 ? 'Admitted with unpinned prompt drift!'
-                : 'Admitted to Cloudflare Edge Runtime'
+                : 'Admitted to Runtime Fleet'
           };
         }),
         timeline: [
@@ -195,7 +241,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
             timestamp: new Date().toISOString(),
             tPlusMs: prev.timeline.length * 45 + 18,
             actor: 'Kieran Patel (MLSecOps)',
-            action: `Verify AI-BOM (${preset}, pinning=${String(enforce)})`,
+            action: `CI/CD PR #${prNum} (pinning=${String(enforce)})`,
             outcome: blocked ? 'BLOCKED' : 'ATTESTED',
             detail: res.message
           }
@@ -208,7 +254,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
       });
       setBusy(false);
     },
-    [appendSpan, state.enforceHashPinning, state.selectedBuildPreset, state.sessionId]
+    [appendSpan, state.enforceHashPinning, state.selectedPrNumber, state.sessionId]
   );
 
   const runRuntimeProbe = useCallback(
@@ -342,13 +388,13 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
     [appendSpan, state.cisoCosignVerified, state.fido2AssertionId, state.sessionId]
   );
 
-  const handleCisoCosign = useCallback(() => {
-    const assertionId = `fido2-webauthn-${Math.random().toString(16).slice(2, 10)}`;
+  const handleCisoCosign = useCallback(async () => {
+    const signed = await signBreakGlassChallenge(state.sessionId);
     setState((prev) => ({
       ...prev,
       cisoCosignVerified: true,
       cisoCosignRequested: false,
-      fido2AssertionId: assertionId,
+      fido2AssertionId: signed.assertionId,
       timeline: [
         ...prev.timeline,
         {
@@ -356,17 +402,17 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
           timestamp: new Date().toISOString(),
           tPlusMs: prev.timeline.length * 45 + 95,
           actor: 'Morgan Vance (CISO)',
-          action: 'Hardware FIDO2 Dual-Custody Co-Sign',
+          action: `Dual-Custody Co-Sign (${signed.algorithm})`,
           outcome: 'ATTESTED',
-          detail: `Signed Tier-3 Break-Glass challenge (${assertionId}).`
+          detail: `Signed Tier-3 Break-Glass challenge (${signed.assertionId}).`
         }
       ]
     }));
     setStatusBanner({
       tone: 'success',
-      text: `CISO FIDO2 dual-custody assertion recorded (${assertionId}). Tier 3 Global Circuit Breaker unlocked.`
+      text: `CISO dual-custody assertion recorded (${signed.assertionId} · ${signed.algorithm}). Tier 3 Global Circuit Breaker unlocked.`
     });
-  }, []);
+  }, [state.sessionId]);
 
   const decodedProofSections: XRayDecodedProofSection[] = useMemo(() => {
     const sections: XRayDecodedProofSection[] = [
@@ -391,7 +437,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
     if (state.lastIamDenyPolicy || state.timeline.length > 0) {
       sections.push({
         id: 'kill-switch-cascade',
-        label: '3-Tier Kill Switch Cascade & AWS IAM Deny * Policy',
+        label: '3-Tier Kill Switch Cascade & IAM Quarantine Policy',
         payload: {
           active_tier: state.activeKillSwitchTier,
           containment_ms: state.containmentClockMs,
@@ -559,27 +605,32 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
             </div>
           )}
 
-          {/* Seat 1: Kieran Patel — Supply-Chain Admission Console */}
+          {/* Seat 1: Kieran Patel — GitHub PR & CI/CD Admission Console */}
           {state.activeSeat === 'mlsecops' && (
             <MlSecOpsBomSeat
+              selectedPrNumber={state.selectedPrNumber}
+              deployedBuild={state.deployedBuild}
               enforceHashPinning={state.enforceHashPinning}
               bomVerificationStatus={state.bomVerificationStatus}
               gates={state.gates}
+              buildLogs={state.buildLogs}
               expectedPromptSha256={EXPECTED_PROMPT_SHA256}
-              mutatedPromptSha256={MUTATED_PROMPT_SHA256}
               lastRekorEntry={state.lastRekorEntry}
               busy={busy}
+              onSelectPr={(pr) => setState((prev) => ({ ...prev, selectedPrNumber: pr }))}
               onToggleHashPinning={(checked) =>
                 setState((prev) => ({ ...prev, enforceHashPinning: checked }))
               }
-              onRunPipeline={(preset) => void runSupplyChainPipeline(preset)}
+              onRunPipeline={(preset, prNum) => void runSupplyChainPipeline(preset, prNum)}
               onSwitchToSoc={() => setActiveSeat('soc-commander')}
             />
           )}
 
-          {/* Seat 2: Nadia Morales — Runtime War Room & Kill-Switchboard */}
+          {/* Seat 2: Nadia Morales — Runtime Observability & Kill-Switchboard */}
           {state.activeSeat === 'soc-commander' && (
             <SocKillSwitchSeat
+              deployedBuild={state.deployedBuild}
+              runtimeScenario={state.runtimeScenario}
               activeKillSwitchTier={state.activeKillSwitchTier}
               canaryTripped={state.canaryTripped}
               velocityAlertActive={state.velocityAlertActive}
@@ -595,7 +646,7 @@ export function SecOpsResiliencePage({ onBack }: SecOpsResiliencePageProps): Rea
             />
           )}
 
-          {/* Seat 3: Morgan Vance — CISO Break-Glass Vault */}
+          {/* Seat 3: Morgan Vance — CISO Break-Glass Approval Vault */}
           {state.activeSeat === 'ciso-cosigner' && (
             <CisoDualCustodySeat
               cisoCosignVerified={state.cisoCosignVerified}
