@@ -190,8 +190,8 @@ export async function fetchGitHubJson<T>(
       Accept: 'application/vnd.github+json',
       'User-Agent': '0trust-lab-secops-resilience'
     };
-    if (githubToken) {
-      headers.Authorization = `Bearer ${githubToken}`;
+    if (githubToken?.trim()) {
+      headers.Authorization = `Bearer ${githubToken.trim()}`;
     }
     const res = await fetchImpl(url, {
       method: 'GET',

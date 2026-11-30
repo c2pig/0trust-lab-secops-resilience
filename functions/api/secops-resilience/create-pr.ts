@@ -36,7 +36,9 @@ export async function onRequestPost(context: {
   const isMutated = preset === 'MUTATED_PROMPT_3A';
   const suffix = Math.floor(1000 + Math.random() * 9000);
 
-  if (!context.env.GITHUB_TOKEN) {
+  const githubToken = context.env.GITHUB_TOKEN?.trim() || '';
+
+  if (!githubToken) {
     const syntheticPr: PrCandidateItem = {
       prNumber: 500 + (suffix % 400),
       title: isMutated
@@ -65,7 +67,7 @@ export async function onRequestPost(context: {
   const fetchImpl = context.env.FETCH_IMPL ?? globalThis.fetch;
   const headers = {
     Accept: 'application/vnd.github+json',
-    Authorization: `Bearer ${context.env.GITHUB_TOKEN}`,
+    Authorization: `Bearer ${githubToken}`,
     'Content-Type': 'application/json',
     'User-Agent': '0trust-lab-secops-resilience'
   };

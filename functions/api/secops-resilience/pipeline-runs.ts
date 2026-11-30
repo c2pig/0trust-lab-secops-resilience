@@ -55,7 +55,8 @@ export async function onRequestPost(context: {
     return jsonResponse({ error: 'INVALID_JSON', message: 'Request body must be valid JSON.' }, 400);
   }
 
-  if (!context.env.GITHUB_TOKEN) {
+  const githubToken = context.env.GITHUB_TOKEN?.trim() || '';
+  if (!githubToken) {
     return jsonResponse({
       triggered: false,
       mode: 'read-only-public',
@@ -72,7 +73,7 @@ export async function onRequestPost(context: {
         method: 'POST',
         headers: {
           Accept: 'application/vnd.github+json',
-          Authorization: `Bearer ${context.env.GITHUB_TOKEN}`,
+          Authorization: `Bearer ${githubToken}`,
           'User-Agent': '0trust-lab-secops-resilience'
         }
       }
