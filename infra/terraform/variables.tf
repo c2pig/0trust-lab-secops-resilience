@@ -65,3 +65,9 @@ variable "otlp_auth_header_secret_id" {
   default     = ""
   description = "Optional GCP Secret Manager secret ID for OTLP_AUTH_HEADER (e.g. grafana-otlp-auth-header)."
 }
+
+variable "github_token_secret_id" {
+  type        = string
+  default     = "lab3-github-token"
+  description = "GCP Secret Manager secret ID for GITHUB_TOKEN mounted into zerotrust-lab-secops-resilience."
+}

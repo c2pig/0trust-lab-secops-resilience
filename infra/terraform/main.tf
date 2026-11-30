@@ -42,6 +42,9 @@ module "cloud_run_lab" {
   secret_env_vars = merge(
     var.otlp_auth_header_secret_id != "" ? {
       OTLP_AUTH_HEADER = var.otlp_auth_header_secret_id
+    } : {},
+    var.github_token_secret_id != "" ? {
+      GITHUB_TOKEN = var.github_token_secret_id
     } : {}
   )
 }
