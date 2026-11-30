@@ -9,6 +9,9 @@ import {
 } from '../contracts/secopsContract';
 import { ObservabilitySpan } from '../types';
 
+export const DEFAULT_REKOR_UUID =
+  '108e9186e8c5677a205d5cd4d7e33c5e2889236748dd959d4051cd961663beea0edc9a5cf386f046';
+
 export interface PrCandidateMeta {
   prNumber: PullRequestNumber;
   title: string;
@@ -19,6 +22,9 @@ export interface PrCandidateMeta {
   preset: BomBuildPresetId;
   promptSha256: string;
   summary: string;
+  htmlUrl?: string;
+  rekorUuid?: string;
+  rekorLogIndex?: number;
   promptDiff: Array<{ type: 'ctx' | 'del' | 'add'; text: string }>;
 }
 
@@ -315,10 +321,80 @@ async function postEdgeJson<TResponse>(
   }
 }
 
+export async function fetchPrCandidatesApi(sessionId: string): Promise<{
+  prs: PrCandidateMeta[];
+  source: 'github-live' | 'github-cached' | 'fallback';
+  repo: string;
+  span: ObservabilitySpan;
+}> {
+  const traceparent = generateTraceparent();
+  const fallbackPrs = Object.values(PR_CANDIDATES);
+  const loc = (globalThis as unknown as { location?: { hostname?: string; port?: string } }).location;
+  const isStaticLocalVite =
+    Boolean(loc) &&
+    (loc?.hostname === 'localhost' || loc?.hostname === '127.0.0.1') &&
+    (loc?.port === '5178' || loc?.port === '4178');
+
+  if (!isStaticLocalVite) {
+    try {
+      const res = await fetch('/api/secops-resilience/prs', {
+        method: 'GET',
+        headers: {
+          'X-Session-Id': sessionId,
+          traceparent
+        }
+      });
+      const contentType = res.headers.get('Content-Type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const json = (await res.json()) as {
+          source?: 'github-live' | 'github-cached' | 'fallback';
+          repo?: string;
+          prs?: PrCandidateMeta[];
+        };
+        if (Array.isArray(json.prs) && json.prs.length > 0) {
+          const src = json.source ?? 'github-live';
+          return {
+            prs: json.prs,
+            source: src,
+            repo: json.repo || 'c2pig/0trust-lab3-agent-sample',
+            span: createSecOpsSpan({
+              sessionId,
+              traceparent,
+              method: 'GET',
+              path: '/api/secops-resilience/prs',
+              status: res.status,
+              origin: 'cloudflare-edge',
+              summary: { source: src, pr_count: json.prs.length }
+            })
+          };
+        }
+      }
+    } catch {
+      // Fall through to deterministic fallback
+    }
+  }
+
+  return {
+    prs: fallbackPrs,
+    source: 'fallback',
+    repo: 'c2pig/0trust-lab3-agent-sample',
+    span: createSecOpsSpan({
+      sessionId,
+      traceparent,
+      method: 'GET',
+      path: '/api/secops-resilience/prs',
+      status: 200,
+      origin: 'browser-webcrypto-fallback',
+      summary: { source: 'fallback', pr_count: fallbackPrs.length }
+    })
+  };
+}
+
 export async function callVerifyBomApi(params: {
   sessionId: string;
   preset: BomBuildPresetId;
   enforceHashPinning: boolean;
+  rekorEntryUuid?: string;
 }): Promise<{
   status: number;
   bomStatus: 'AI_BOM_ATTESTED' | 'AI_BOM_HASH_MISMATCH' | 'AI_BOM_TAG_ONLY_BYPASS';
@@ -336,7 +412,8 @@ export async function callVerifyBomApi(params: {
     system_prompt_sha256: promptHash,
     mcp_schema_hash: EXPECTED_MCP_SCHEMA_HASH,
     cosign_verified: true,
-    enforce_hash_pinning: params.enforceHashPinning
+    enforce_hash_pinning: params.enforceHashPinning,
+    rekor_entry_uuid: params.rekorEntryUuid || DEFAULT_REKOR_UUID
   };
 
   const edge = await postEdgeJson<Record<string, unknown>>(
@@ -352,7 +429,8 @@ export async function callVerifyBomApi(params: {
       | 'AI_BOM_HASH_MISMATCH'
       | 'AI_BOM_TAG_ONLY_BYPASS';
     const bom = (edge.data.cyclonedx_ai_bom as Record<string, unknown>) || payload;
-    const rekor = {
+    const rekor = (edge.data.rekor_entry as Record<string, unknown>) || {
+      uuid: DEFAULT_REKOR_UUID,
       logIndex: 148920412,
       verified: true,
       oidcIssuer: 'https://token.actions.githubusercontent.com'
@@ -371,7 +449,11 @@ export async function callVerifyBomApi(params: {
         path: '/api/secops-resilience/verify-bom',
         status: edge.status,
         origin: 'cloudflare-edge',
-        summary: { status: bomStatus, enforce_hash_pinning: params.enforceHashPinning }
+        summary: {
+          status: bomStatus,
+          enforce_hash_pinning: params.enforceHashPinning,
+          rekor_source: rekor.source ?? 'rekor-fallback'
+        }
       })
     };
   }

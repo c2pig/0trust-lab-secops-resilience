@@ -13,25 +13,30 @@ flowchart LR
     Pages["Cloudflare Pages (Static dist/ SPA only)"]
     CloudRun["GCP Cloud Run: 0trust-lab-secops-resilience (Node 22 + Hono · /healthz + /api/secops-resilience/*)"]
     Firestore["GCP Firestore Native (kv_state · secops-resilience:<key> · synchronous expireAt TTL)"]
+    GitHub["GitHub REST API (Read-Only · c2pig/0trust-lab3-agent-sample PRs & Diffs)"]
+    Rekor["Sigstore Rekor API (Read-Only · rekor.sigstore.dev/api/v1/log/entries)"]
 
     Visitor --> Router
     Router -->|"Static SPA"| Pages
     Router -->|"/api/secops-resilience/* + X-Lab-Router-Secret"| CloudRun
     CloudRun <--> Firestore
+    CloudRun -->|"GET /prs (120s cache + fallback)"| GitHub
+    CloudRun -->|"POST /verify-bom (300s cache + fallback)"| Rekor
 ```
 
 ## Components & Contracts
 
 1. **Persona Seats (3) & Immersive Enterprise Consoles (`src/pages/SecOpsResiliencePage.tsx` + `src/components/secops-resilience/`)**:
    - `LabFlowModal.tsx`: Interactive single-fold 3-swimlane SVG workflow modal (with backdrop scroll on compact viewports) triggered from `LabLeaseGuard` and the `Lab Flow` header button.
-   - `mlsecops` (**Kieran Patel** — `MlSecOpsBomSeat.tsx`): GitHub PR Queue (`PR #418` drifted vs `PR #419` attested) with System Prompt Diff, 5-Gate CI/CD Pipeline + console logs, and Branch Protection hash-pinning ruleset that promotes `deployedBuild` to runtime.
+   - `mlsecops` (**Kieran Patel** — `MlSecOpsBomSeat.tsx`): Live read-only GitHub PR Queue from `c2pig/0trust-lab3-agent-sample` (`PR #1` drifted vs `PR #2` attested, falling back to `PR #418`/`#419` offline) with System Prompt Diff, 5-Gate CI/CD Pipeline + console logs, and Branch Protection hash-pinning ruleset that promotes `deployedBuild` to runtime.
    - `soc-commander` (**Nadia Morales** — `SocKillSwitchSeat.tsx`): LLM Runtime Observability & Kill-Switchboard displaying Kieran's `deployedBuild`, LLM→MCP tool-call trace, `CUST-CANARY-999` tripwire probes, runaway velocity guards (`>$50/min`), and the 3-Tier Kill Switchboard.
    - `ciso-cosigner` (**Morgan Vance** — `CisoDualCustodySeat.tsx`): Hardware Break-Glass Approval Vault using in-browser WebCrypto ECDSA P-256 dual-custody co-signing required for Tier 3 Global Fleet Circuit Breaker.
 
 2. **Cloud Run API Endpoints (`server/app.ts` → synced `server/runtime.ts`, wrapping `functions/api/secops-resilience/`)**:
    - `server/app.ts` is a thin lab-specific route wrapper calling `createBaseLabApp` from the canonical synced `server/runtime.ts` (synced from `0trust.dev/templates/lab-runtime/` alongside `server/kvAdapter.ts`, `server/origin.ts`, `server/index.ts`, and the canonical multi-stage `Dockerfile`).
    - `GET /healthz`: Unauthenticated Cloud Run startup/liveness probe returning `200 { ok: true, lab: 'secops-resilience' }`.
-   - `POST /api/secops-resilience/verify-bom`: Evaluates CycloneDX AI-BOM hashes and Cosign OIDC attestation; fails closed (`403 AI_BOM_HASH_MISMATCH`) on Trap 3A when hash pinning is enabled.
+   - `GET /api/secops-resilience/prs`: Fetches real open PR metadata, commit SHAs, and unified `prompts/erp-support-system.yaml` diffs from `api.github.com/repos/c2pig/0trust-lab3-agent-sample/pulls` with 120s Firestore/in-memory cache and deterministic `FALLBACK_PR_CANDIDATES` fallback.
+   - `POST /api/secops-resilience/verify-bom`: Evaluates CycloneDX AI-BOM hashes, optionally verifies the real Sigstore Rekor entry via `https://rekor.sigstore.dev/api/v1/log/entries/<uuid>` (300s cache + graceful fallback), and fails closed (`403 AI_BOM_HASH_MISMATCH`) on Trap 3A when hash pinning is enabled while keeping per-session admission decisions in Firestore.
    - `POST /api/secops-resilience/canary-probe`: Detects `CUST-CANARY-999` exfiltration (Trap 3B), DLP-001..003 violations, and `>$50/min` runaway cost loops (Trap 3C) with `423 CANARY_TRIPWIRE_TRIGGERED`.
    - `POST /api/secops-resilience/kill-switch`: Executes `TIER_1_MCP_FREEZE`, `TIER_2_IAM_DENY` (AWS IAM `Deny *`), `TIER_3_GLOBAL_BREAKER` (fails closed `403 DUAL_CUSTODY_REQUIRED` without CISO FIDO2 assertion), and `RESET`.
 

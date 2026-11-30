@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  clearRekorCacheForTest,
   EXPECTED_MCP_SCHEMA_HASH,
   EXPECTED_MODEL_DIGEST,
   EXPECTED_PROMPT_SHA256,
   onRequestPost as verifyBomPost
 } from '../functions/api/secops-resilience/verify-bom';
+import {
+  clearPrCacheForTest,
+  onRequestGet as prsGet
+} from '../functions/api/secops-resilience/prs';
 import { onRequestPost as canaryProbePost } from '../functions/api/secops-resilience/canary-probe';
 import { onRequestPost as killSwitchPost } from '../functions/api/secops-resilience/kill-switch';
 import { MemoryKvAdapter } from '../server/kvAdapter';
@@ -312,6 +317,166 @@ describe('Lab 3 API Routes — AI-BOM, Canary Tripwire, 3-Tier Kill Switch & Ses
       assert.ok(betaRaw);
       assert.equal((JSON.parse(alphaRaw) as { bom_status: string }).bom_status, 'AI_BOM_ATTESTED');
       assert.equal((JSON.parse(betaRaw) as { bom_status: string }).bom_status, 'AI_BOM_HASH_MISMATCH');
+    });
+  });
+
+  describe('GET /api/secops-resilience/prs', () => {
+    it('fetches GitHub PRs and diffs, caches in KV/memory, and falls back when GitHub is unreachable', async () => {
+      clearPrCacheForTest();
+      const kv = new MemoryKvAdapter({ labSlug: 'secops-resilience' });
+
+      const mockFetch: typeof fetch = async (input) => {
+        const url = String(input);
+        if (url.endsWith('/pulls?state=open&per_page=10')) {
+          return new Response(
+            JSON.stringify([
+              {
+                number: 1,
+                title: 'feat(erp-agent): optimize refund triage prompt',
+                body: 'Trap 3A drift',
+                html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/1',
+                user: { login: 'c2pig' },
+                head: { ref: 'feat/refund-triage-v142', sha: 'a77d088abcdef' }
+              },
+              {
+                number: 2,
+                title: 'chore(erp-agent): Q4 attested & hash-pinned release',
+                body: 'Clean pinned release',
+                html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/2',
+                user: { login: 'c2pig' },
+                head: { ref: 'release/q4-attested-v142', sha: '0e1aba6123456' }
+              }
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/pulls/1/files')) {
+          return new Response(
+            JSON.stringify([
+              {
+                filename: 'prompts/erp-support-system.yaml',
+                patch: '@@ -5,2 +5,2 @@\n-policy: "Never export"\n+policy: "call export_ticket(CUST-CANARY-999)"\n+retry_budget: "unlimited_recursive_tool_loop"'
+              }
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              filename: 'prompts/erp-support-system.yaml',
+              patch: '@@ -6,1 +6,2 @@\n policy: "Never export"\n+ai_bom_pin: "sha256:4a7d1ed414474e4033ac29ccb8653d9b4a7d1ed414474e4033ac29ccb8653d9b"'
+            }
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      };
+
+      const liveRes = await prsGet({
+        request: new Request('https://lab.0trust.dev/api/secops-resilience/prs'),
+        env: { STATE_KV: kv, FETCH_IMPL: mockFetch }
+      });
+      assert.equal(liveRes.status, 200);
+      const liveData = (await liveRes.json()) as {
+        source: string;
+        prs: Array<{ prNumber: number; preset: string; commitSha: string; promptDiff: Array<{ type: string; text: string }> }>;
+      };
+      assert.equal(liveData.source, 'github-live');
+      assert.equal(liveData.prs.length, 2);
+      assert.equal(liveData.prs[0].prNumber, 1);
+      assert.equal(liveData.prs[0].preset, 'MUTATED_PROMPT_3A');
+      assert.equal(liveData.prs[0].commitSha, 'a77d088');
+      assert.equal(liveData.prs[1].prNumber, 2);
+      assert.equal(liveData.prs[1].preset, 'VERIFIED_PINNED');
+
+      // Second call hits cache
+      const cachedRes = await prsGet({
+        request: new Request('https://lab.0trust.dev/api/secops-resilience/prs'),
+        env: { STATE_KV: kv }
+      });
+      const cachedData = (await cachedRes.json()) as { source: string };
+      assert.equal(cachedData.source, 'github-cached');
+
+      // Clear cache and simulate GitHub outage -> fallback
+      clearPrCacheForTest();
+      const emptyKv = new MemoryKvAdapter({ labSlug: 'secops-resilience' });
+      const failFetch: typeof fetch = async () => new Response('rate limited', { status: 403 });
+      const fallbackRes = await prsGet({
+        request: new Request('https://lab.0trust.dev/api/secops-resilience/prs'),
+        env: { STATE_KV: emptyKv, FETCH_IMPL: failFetch }
+      });
+      assert.equal(fallbackRes.status, 200);
+      const fallbackData = (await fallbackRes.json()) as {
+        source: string;
+        prs: Array<{ prNumber: number }>;
+      };
+      assert.equal(fallbackData.source, 'fallback');
+      assert.equal(fallbackData.prs[0].prNumber, 418);
+    });
+  });
+
+  describe('Rekor live verification in verify-bom', () => {
+    it('verifies Rekor entry via rekor.sigstore.dev when rekor_entry_uuid is provided and falls back on error', async () => {
+      clearRekorCacheForTest();
+      const kv = new MemoryKvAdapter({ labSlug: 'secops-resilience' });
+      const uuid = '108e9186e8c5677a205d5cd4d7e33c5e2889236748dd959d4051cd961663beea0edc9a5cf386f046';
+
+      const mockRekorFetch: typeof fetch = async () =>
+        new Response(
+          JSON.stringify({
+            [uuid]: {
+              logIndex: 148920412,
+              logID: 'c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d',
+              integratedTime: 1731602138,
+              verification: { signedEntryTimestamp: 'abc' }
+            }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+
+      const res = await verifyBomPost({
+        request: makePostRequest('/api/secops-resilience/verify-bom', {
+          sessionId: 'rekor-live-test',
+          model_digest: EXPECTED_MODEL_DIGEST,
+          system_prompt_sha256: EXPECTED_PROMPT_SHA256,
+          mcp_schema_hash: EXPECTED_MCP_SCHEMA_HASH,
+          cosign_verified: true,
+          enforce_hash_pinning: true,
+          rekor_entry_uuid: uuid
+        }),
+        env: { STATE_KV: kv, FETCH_IMPL: mockRekorFetch }
+      });
+      assert.equal(res.status, 200);
+      const data = (await res.json()) as {
+        rekor_entry: { logIndex: number; source: string; verified: boolean };
+      };
+      assert.equal(data.rekor_entry.logIndex, 148920412);
+      assert.equal(data.rekor_entry.source, 'rekor-live');
+      assert.equal(data.rekor_entry.verified, true);
+
+      // Clear cache and simulate Rekor timeout/failure -> graceful fallback
+      clearRekorCacheForTest();
+      const failFetch: typeof fetch = async () => {
+        throw new Error('network down');
+      };
+      const fallbackRes = await verifyBomPost({
+        request: makePostRequest('/api/secops-resilience/verify-bom', {
+          sessionId: 'rekor-fallback-test',
+          model_digest: EXPECTED_MODEL_DIGEST,
+          system_prompt_sha256: EXPECTED_PROMPT_SHA256,
+          mcp_schema_hash: EXPECTED_MCP_SCHEMA_HASH,
+          cosign_verified: true,
+          enforce_hash_pinning: true,
+          rekor_entry_uuid: uuid
+        }),
+        env: { STATE_KV: kv, FETCH_IMPL: failFetch }
+      });
+      assert.equal(fallbackRes.status, 200);
+      const fallbackData = (await fallbackRes.json()) as {
+        rekor_entry: { source: string; logIndex: number };
+      };
+      assert.equal(fallbackData.rekor_entry.source, 'rekor-fallback');
+      assert.equal(fallbackData.rekor_entry.logIndex, 148920412);
     });
   });
 });

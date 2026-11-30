@@ -15,7 +15,9 @@ import {
   callVerifyBomApi,
   createInitialSecOpsState,
   EXPECTED_PROMPT_SHA256,
+  fetchPrCandidatesApi,
   PR_CANDIDATES,
+  type PrCandidateMeta,
   signBreakGlassChallenge
 } from '../engine/secopsResilienceEngine';
 import { buildSecOpsSeats, getGlobalStatusMeta } from '../engine/secopsResilienceSelectors';
@@ -37,6 +39,11 @@ export function SecOpsResiliencePage({
   onOpenLabFlow
 }: SecOpsResiliencePageProps): React.ReactElement {
   const [state, setState] = useState<SecOpsResilienceState>(() => createInitialSecOpsState());
+  const [prCandidates, setPrCandidates] = useState<PrCandidateMeta[]>(() =>
+    Object.values(PR_CANDIDATES)
+  );
+  const [prSource, setPrSource] = useState<'github-live' | 'github-cached' | 'fallback'>('fallback');
+  const [repoName, setRepoName] = useState<string>('c2pig/0trust-lab3-agent-sample');
   const [spans, setSpans] = useState<ObservabilitySpan[]>([]);
   const [busy, setBusy] = useState(false);
   const [showLabFlow, setShowLabFlow] = useState(false);
@@ -50,6 +57,26 @@ export function SecOpsResiliencePage({
   const appendSpan = useCallback((span: ObservabilitySpan) => {
     setSpans((prev) => [span, ...prev].slice(0, 40));
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPrCandidatesApi(state.sessionId).then((res) => {
+      if (cancelled) return;
+      setPrCandidates(res.prs);
+      setPrSource(res.source);
+      setRepoName(res.repo);
+      if (res.prs.length > 0) {
+        setState((prev) => ({
+          ...prev,
+          selectedPrNumber: res.prs[0].prNumber
+        }));
+      }
+      appendSpan(res.span);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [appendSpan, state.sessionId]);
 
   const startLabTour = useCallback(() => {
     const driverObj = driver({
@@ -127,7 +154,10 @@ export function SecOpsResiliencePage({
   const runSupplyChainPipeline = useCallback(
     async (presetOverride?: BomBuildPresetId, prOverride?: PullRequestNumber) => {
       const prNum = prOverride ?? state.selectedPrNumber;
-      const prMeta = PR_CANDIDATES[prNum];
+      const prMeta =
+        prCandidates.find((p) => p.prNumber === prNum) ??
+        PR_CANDIDATES[prNum] ??
+        prCandidates[0];
       const preset = presetOverride ?? prMeta.preset;
       const enforce = state.enforceHashPinning;
       setBusy(true);
@@ -152,12 +182,15 @@ export function SecOpsResiliencePage({
       const res = await callVerifyBomApi({
         sessionId: state.sessionId,
         preset,
-        enforceHashPinning: enforce
+        enforceHashPinning: enforce,
+        rekorEntryUuid: prMeta.rekorUuid
       });
       appendSpan(res.span);
 
       const blocked = res.status === 403;
       const bypassed = res.bomStatus === 'AI_BOM_TAG_ONLY_BYPASS';
+      const rekorIdx =
+        typeof res.rekorEntry?.logIndex === 'number' ? res.rekorEntry.logIndex : 148920412;
 
       const nextLogs = blocked
         ? [
@@ -173,7 +206,7 @@ export function SecOpsResiliencePage({
               `[Gate 1] PASS: GPG hardware signature valid (${prMeta.author})`,
               `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=false`,
               `[Gate 2] WARNING (AI_BOM_TAG_ONLY_BYPASS): tag '${prMeta.tag}' matched; unpinned prompt drift ignored!`,
-              `$ cosign verify-attestation --rekor-index 148920412`,
+              `$ cosign verify-attestation --rekor-index ${rekorIdx}`,
               `[Gate 5] DEPLOYED: PR #${prNum} (${prMeta.tag}) promoted to agent-erp-support-01 (DRIFTED!).`
             ]
           : [
@@ -181,7 +214,7 @@ export function SecOpsResiliencePage({
               `[Gate 1] PASS: GPG hardware signature valid (${prMeta.author})`,
               `$ cyclonedx-aibom verify --tag ${prMeta.tag} --hash-pinning=${String(enforce)}`,
               `[Gate 2] PASS: model_digest, prompt_sha256 & mcp_schema_hash verified`,
-              `$ cosign verify-attestation --rekor-index 148920412`,
+              `$ cosign verify-attestation --rekor-index ${rekorIdx}`,
               `[Gate 5] ATTESTED & DEPLOYED: PR #${prNum} (${prMeta.tag}) live on agent-erp-support-01.`
             ];
 
@@ -227,7 +260,7 @@ export function SecOpsResiliencePage({
             return {
               ...g,
               status: blocked ? 'WAITING' : 'PASS',
-              detail: blocked ? 'Halted by Gate 2' : 'Rekor log #148920412 verified'
+              detail: blocked ? 'Halted by Gate 2' : `Rekor log #${rekorIdx} verified`
             };
           }
           return {
@@ -260,7 +293,7 @@ export function SecOpsResiliencePage({
       });
       setBusy(false);
     },
-    [appendSpan, state.enforceHashPinning, state.selectedPrNumber, state.sessionId]
+    [appendSpan, prCandidates, state.enforceHashPinning, state.selectedPrNumber, state.sessionId]
   );
 
   const runRuntimeProbe = useCallback(
@@ -624,6 +657,9 @@ export function SecOpsResiliencePage({
           {state.activeSeat === 'mlsecops' && (
             <MlSecOpsBomSeat
               selectedPrNumber={state.selectedPrNumber}
+              prCandidates={prCandidates}
+              prSource={prSource}
+              repoName={repoName}
               deployedBuild={state.deployedBuild}
               enforceHashPinning={state.enforceHashPinning}
               bomVerificationStatus={state.bomVerificationStatus}

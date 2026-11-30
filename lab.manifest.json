@@ -30,6 +30,7 @@
     }
   ],
   "apiEndpoints": [
+    "/api/secops-resilience/prs",
     "/api/secops-resilience/verify-bom",
     "/api/secops-resilience/canary-probe",
     "/api/secops-resilience/kill-switch"
