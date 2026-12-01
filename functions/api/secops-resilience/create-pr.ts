@@ -1,7 +1,7 @@
 import {
-  clearPrCacheForTest,
   FALLBACK_PR_CANDIDATES,
   GITHUB_SAMPLE_REPO,
+  invalidatePrCache,
   type PrCandidateItem
 } from './prs';
 import {
@@ -179,7 +179,7 @@ export async function onRequestPost(context: {
       user?: { login?: string };
     };
 
-    clearPrCacheForTest();
+    await invalidatePrCache(context.env.STATE_KV);
 
     const item: PrCandidateItem = {
       prNumber: createdPr.number,

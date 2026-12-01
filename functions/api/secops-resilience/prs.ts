@@ -109,6 +109,17 @@ export function clearPrCacheForTest(): void {
   inMemoryPrCache = null;
 }
 
+export async function invalidatePrCache(kv?: SecOpsEnv['STATE_KV']): Promise<void> {
+  inMemoryPrCache = null;
+  if (kv) {
+    try {
+      await kv.delete(PRS_CACHE_KEY);
+    } catch {
+      // Non-fatal cache invalidation failure
+    }
+  }
+}
+
 export function parseUnifiedPatchToDiffLines(patch: string): PrDiffLine[] {
   if (!patch) return [];
   const lines = patch.split('\n');
@@ -321,7 +332,13 @@ export async function onRequestGet(context: {
     });
   }
 
-  const sortedPulls = [...pulls].sort((a, b) => a.number - b.number).slice(0, 5);
+  const baselinePulls = pulls.filter((p) => p.number <= 2).sort((a, b) => a.number - b.number);
+  const recentLivePulls = pulls
+    .filter((p) => p.number > 2)
+    .sort((a, b) => b.number - a.number)
+    .slice(0, 6)
+    .sort((a, b) => a.number - b.number);
+  const sortedPulls = [...baselinePulls, ...recentLivePulls];
   const candidates: PrCandidateItem[] = [];
 
   for (const pr of sortedPulls) {

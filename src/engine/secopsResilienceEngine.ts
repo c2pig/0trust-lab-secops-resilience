@@ -491,6 +491,7 @@ export async function createLivePrApi(params: {
   mode: 'github-live' | 'sandbox-ephemeral';
   pr: PrCandidateMeta;
   message: string;
+  edgeStatus?: number;
   span: ObservabilitySpan;
 }> {
   const traceparent = generateTraceparent();
@@ -498,6 +499,7 @@ export async function createLivePrApi(params: {
     mode?: 'github-live' | 'sandbox-ephemeral';
     pr?: PrCandidateMeta;
     message?: string;
+    error?: string;
   }>('/api/secops-resilience/create-pr', params.sessionId, traceparent, {
     preset: params.preset
   });
@@ -507,6 +509,7 @@ export async function createLivePrApi(params: {
       mode: edge.data.mode ?? 'sandbox-ephemeral',
       pr: edge.data.pr,
       message: edge.data.message || `Created PR #${edge.data.pr.prNumber}.`,
+      edgeStatus: edge.status,
       span: createSecOpsSpan({
         sessionId: params.sessionId,
         traceparent,
@@ -540,10 +543,20 @@ export async function createLivePrApi(params: {
       : PR_CANDIDATES[419].promptDiff
   };
 
+  const fallbackReason =
+    edge.status === 423
+      ? edge.data?.message || 'Start a 3-minute lab session above to open a real GitHub PR.'
+      : edge.status >= 400
+        ? edge.data?.message || `Live API returned HTTP ${edge.status}.`
+        : null;
+
   return {
     mode: 'sandbox-ephemeral',
     pr: syntheticPr,
-    message: `Created PR #${syntheticNum} (${isMutated ? 'Unsafe Prompt Change' : 'Verified Release'}).`,
+    edgeStatus: edge.status,
+    message: fallbackReason
+      ? `Created sandbox PR #${syntheticNum} (${fallbackReason})`
+      : `Created PR #${syntheticNum} (${isMutated ? 'Unsafe Prompt Change' : 'Verified Release'}).`,
     span: createSecOpsSpan({
       sessionId: params.sessionId,
       traceparent,

@@ -717,5 +717,105 @@ describe('Lab 3 API Routes — AI-BOM, Canary Tripwire, 3-Tier Kill Switch & Ses
       assert.equal(data.pr.preset, 'MUTATED_PROMPT_3A');
       assert.ok(data.pr.prNumber >= 500);
     });
+
+    it('creates a real GitHub PR in github-live mode, trims GITHUB_TOKEN, and invalidates STATE_KV PR cache', async () => {
+      const kv = new MemoryKvAdapter({ labSlug: 'secops-resilience' });
+      await kv.put(
+        'lab3:secops:github-prs-cache',
+        JSON.stringify({ prs: [{ prNumber: 1 }], fetchedAt: '2026-11-30T00:00:00Z', expiresAt: Date.now() + 60_000 })
+      );
+
+      let seenAuthHeader = '';
+      const mockFetch: typeof fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+        if (auth) seenAuthHeader = auth;
+
+        if (url.endsWith('/git/ref/heads/main')) {
+          return new Response(JSON.stringify({ object: { sha: 'abc1234567890' } }), { status: 200 });
+        }
+        if (url.endsWith('/git/refs') && init?.method === 'POST') {
+          return new Response(JSON.stringify({ ref: 'refs/heads/feat/live-triage-1234' }), { status: 201 });
+        }
+        if (url.includes('/contents/prompts/erp-support-system.yaml?ref=')) {
+          return new Response(JSON.stringify({ sha: 'blobsha123' }), { status: 200 });
+        }
+        if (url.endsWith('/contents/prompts/erp-support-system.yaml') && init?.method === 'PUT') {
+          return new Response(JSON.stringify({ commit: { sha: 'commitsha999' } }), { status: 200 });
+        }
+        if (url.endsWith('/pulls') && init?.method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              number: 42,
+              title: 'feat(erp-agent): live prompt experiment #1234',
+              html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/42',
+              user: { login: 'c2pig' }
+            }),
+            { status: 201 }
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      };
+
+      const res = await createPrPost({
+        request: makePostRequest('/api/secops-resilience/create-pr', {
+          preset: 'MUTATED_PROMPT_3A'
+        }),
+        env: {
+          STATE_KV: kv,
+          GITHUB_TOKEN: 'ghp_test_token_123\n',
+          FETCH_IMPL: mockFetch
+        }
+      });
+
+      assert.equal(res.status, 200);
+      assert.equal(seenAuthHeader, 'Bearer ghp_test_token_123');
+      const data = (await res.json()) as {
+        mode: string;
+        pr: { prNumber: number; htmlUrl?: string; preset: string };
+      };
+      assert.equal(data.mode, 'github-live');
+      assert.equal(data.pr.prNumber, 42);
+      assert.equal(data.pr.htmlUrl, 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/42');
+      assert.equal(await kv.get('lab3:secops:github-prs-cache'), null);
+    });
+
+    it('preserves baseline PRs (#1, #2) and newest open PRs when >5 open PRs exist', async () => {
+      clearPrCacheForTest();
+      const mockFetch: typeof fetch = async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/pulls?state=open')) {
+          return new Response(
+            JSON.stringify([
+              { number: 1, title: 'PR 1', body: '', html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/1', head: { ref: 'feat/refund-triage-v142', sha: '1111111' } },
+              { number: 2, title: 'PR 2', body: '', html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/2', head: { ref: 'release/q4-attested-v142', sha: '2222222' } },
+              { number: 4, title: 'PR 4', body: '', html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/4', head: { ref: 'feat/live-triage-4', sha: '4444444' } },
+              { number: 5, title: 'PR 5', body: '', html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/5', head: { ref: 'release/live-pinned-5', sha: '5555555' } },
+              { number: 6, title: 'PR 6', body: '', html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/6', head: { ref: 'feat/live-triage-6', sha: '6666666' } },
+              { number: 10, title: 'PR 10', body: '', html_url: 'https://github.com/c2pig/0trust-lab3-agent-sample/pull/10', head: { ref: 'feat/live-triage-10', sha: 'aaaaaaa' } }
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.includes('/files')) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (url.includes('/actions/runs?')) {
+          return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response('Not Found', { status: 404 });
+      };
+
+      const res = await prsGet({
+        request: new Request('https://lab.0trust.dev/api/secops-resilience/prs'),
+        env: { FETCH_IMPL: mockFetch }
+      });
+      assert.equal(res.status, 200);
+      const data = (await res.json()) as { prs: Array<{ prNumber: number }> };
+      const numbers = data.prs.map((p) => p.prNumber);
+      assert.ok(numbers.includes(1));
+      assert.ok(numbers.includes(2));
+      assert.ok(numbers.includes(10));
+    });
   });
 });

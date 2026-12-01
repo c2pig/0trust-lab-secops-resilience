@@ -254,7 +254,12 @@ export function SecOpsResiliencePage({
         };
       });
       setStatusBanner({
-        tone: res.mode === 'github-live' ? 'success' : 'info',
+        tone:
+          res.mode === 'github-live'
+            ? 'success'
+            : res.edgeStatus && res.edgeStatus >= 400
+              ? 'warn'
+              : 'info',
         text: res.message
       });
       setCreatingPr(false);
