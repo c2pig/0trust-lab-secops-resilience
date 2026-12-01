@@ -447,7 +447,7 @@ export function MlSecOpsBomSeat({
               }}
             >
               <Play size={14} />
-              <span>Merge &amp; Deploy PR #{pr.prNumber}</span>
+              <span>Ship PR #{pr.prNumber}</span>
             </button>
           </div>
 
@@ -607,7 +607,7 @@ export function MlSecOpsBomSeat({
                 >
                   {buildLogs.length === 0 ? (
                     <div style={{ color: '#94a3b8' }}>
-                      $ awaiting pipeline run — click &quot;Merge &amp; Deploy PR #{pr.prNumber}&quot; above.
+                      $ awaiting pipeline run — click &quot;Ship PR #{pr.prNumber}&quot; above.
                     </div>
                   ) : (
                     buildLogs.map((line, i) => (
