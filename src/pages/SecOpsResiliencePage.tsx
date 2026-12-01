@@ -237,7 +237,15 @@ export function SecOpsResiliencePage({
         preset
       });
       appendSpan(res.span);
-      setPrCandidates((prev) => [...prev, res.pr]);
+      if (res.mode === 'github-live') {
+        setPrSource('github-live');
+        setPrCandidates((prev) => [
+          ...prev.filter((p) => p.prNumber !== 418 && p.prNumber !== 419),
+          res.pr
+        ]);
+      } else {
+        setPrCandidates((prev) => [...prev, res.pr]);
+      }
       setState((prev) => {
         const fresh = createInitialPrPipelineState(res.pr.prNumber, res.pr.githubRun);
         return {
