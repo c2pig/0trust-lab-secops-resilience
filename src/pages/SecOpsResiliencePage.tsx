@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, Clock, Compass, GitBranch, RotateCcw } from 'lucide-react';
-import { driver } from 'driver.js';
+import { driver, type DriveStep } from 'driver.js';
 import 'driver.js/dist/driver.css';
 import {
   BomBuildPresetId,
@@ -86,55 +86,128 @@ export function SecOpsResiliencePage({
   }, [appendSpan, state.sessionId]);
 
   const startLabTour = useCallback(() => {
-    const driverObj = driver({
+    let driverObj: ReturnType<typeof driver> | null = null;
+    const switchSeatAndAdvance = (nextSeat: SecOpsSeatId, direction: 'next' | 'prev') => {
+      setState((prev) => ({ ...prev, activeSeat: nextSeat }));
+      window.setTimeout(() => {
+        if (!driverObj) return;
+        if (direction === 'next') {
+          driverObj.moveNext();
+        } else {
+          driverObj.movePrevious();
+        }
+      }, 60);
+    };
+
+    const startingSeat = state.activeSeat;
+
+    const mlsecopsSteps: DriveStep[] = [
+      {
+        element: '#tour-role-switcher',
+        popover: {
+          title: 'Role 1/3 · Kieran Patel (MLSecOps)',
+          description:
+            '<strong>Objective:</strong> Keep tampered system prompts out of production.<br/><strong>Your Role:</strong> You own CI/CD admission &amp; CycloneDX AI-BOM verification. Pulsing dots on the switcher signal when another role needs to act.'
+        }
+      },
+      {
+        element: '#tour-mlsecops-pinning',
+        popover: {
+          title: 'Task 1 · Test Prompt Tamper Protection',
+          description:
+            '<strong>Task:</strong> Start with Hash Pinning <strong>OFF</strong> to see how an unverified tag slips into prod, then turn it <strong>ON</strong> later to block tampered prompts with <code class="mono">403 SHA-256 Mismatch</code>.'
+        }
+      },
+      {
+        element: '#tour-mlsecops-pr-queue',
+        popover: {
+          title: 'Task 2 · Inspect PR #418 vs. PR #419',
+          description:
+            '<strong>Task:</strong> Select <strong>PR #418</strong> (drifted contractor prompt) or <strong>PR #419</strong> (clean attested prompt) to review the diff before shipping.'
+        }
+      },
+      {
+        element: '#tour-mlsecops-ship',
+        popover: {
+          title: 'Task 3 · Ship & Hand Off to SOC',
+          description:
+            '<strong>Task:</strong> Click <strong>Ship PR</strong> to run the 5-gate pipeline. Whatever deploys here runs live in Nadia’s Production War Room.',
+          nextBtnText: 'Continue to Nadia Morales →',
+          onNextClick: () => switchSeatAndAdvance('soc-commander', 'next')
+        }
+      }
+    ];
+
+    const socSteps: DriveStep[] = [
+      {
+        element: '#tour-soc-probe',
+        popover: {
+          title: 'Role 2/3 · Nadia Morales (SOC Lead)',
+          description:
+            '<strong>Objective:</strong> Catch live canary exfiltration (<code class="mono">CUST-CANARY-999</code>) or runaway token burn (<code class="mono">&gt;$50/min</code>).<br/><strong>Task:</strong> Dispatch a ticket (try <strong>Audit Dump Ticket</strong>) to test the live agent.',
+          ...(startingSeat === 'mlsecops'
+            ? { onPrevClick: () => switchSeatAndAdvance('mlsecops', 'prev') }
+            : {})
+        }
+      },
+      {
+        element: '#tour-soc-switchboard',
+        popover: {
+          title: 'Task · Escalate 3-Tier Containment',
+          description:
+            '<strong>Task:</strong> Contain threats with <strong>Tier 1</strong> (MCP Freeze), <strong>Tier 2</strong> (IAM Quarantine), or request <strong>Tier 3</strong> (Global Fleet Breaker)—which fails closed (<code class="mono">403</code>) until Morgan co-signs.',
+          nextBtnText: 'Continue to Morgan Vance →',
+          onNextClick: () => switchSeatAndAdvance('ciso-cosigner', 'next')
+        }
+      }
+    ];
+
+    const cisoSteps: DriveStep[] = [
+      {
+        element: '#tour-ciso-cosign',
+        popover: {
+          title: 'Role 3/3 · Morgan Vance (CISO)',
+          description:
+            '<strong>Objective:</strong> Enforce 2-of-2 dual-custody before halting the entire production agent fleet.<br/><strong>Task:</strong> Click <strong>Approve with Hardware Key (ECDSA P-256)</strong> to unlock Tier 3, then return to Nadia to halt the fleet.',
+          ...(startingSeat !== 'ciso-cosigner'
+            ? { onPrevClick: () => switchSeatAndAdvance('soc-commander', 'prev') }
+            : {})
+        }
+      },
+      {
+        element: '.xray-drawer',
+        popover: {
+          title: 'X-Ray Telemetry Drawer',
+          description:
+            'Expand this bottom drawer anytime to inspect live W3C <code class="mono">traceparent</code> spans, CycloneDX AI-BOM payloads, Sigstore Rekor entries, and IAM <code class="mono">Deny *</code> policies.'
+        }
+      },
+      {
+        element: '#tour-lab-controls',
+        popover: {
+          title: 'Lab Controls',
+          description:
+            'Click <strong>Lab Tour</strong> from any persona for that role’s guided tasks, <strong>Lab Flow</strong> for the architecture diagram, or <strong>Reset</strong> to restore the baseline sandbox.'
+        }
+      }
+    ];
+
+    const steps: DriveStep[] =
+      startingSeat === 'mlsecops'
+        ? [...mlsecopsSteps, ...socSteps, ...cisoSteps]
+        : startingSeat === 'soc-commander'
+          ? [...socSteps, ...cisoSteps]
+          : [...cisoSteps];
+
+    driverObj = driver({
       showProgress: true,
       animate: true,
       allowClose: true,
       overlayOpacity: 0.5,
-      steps: [
-        {
-          popover: {
-            title: 'Lab Orientation: AI Supply Chain & Runtime Kill Switch',
-            description:
-              'Experience how Kieran (MLSecOps), Nadia (SOC Lead), and Morgan (CISO) defend an enterprise AI agent from prompt-tampering PRs to sub-second runtime containment.'
-          }
-        },
-        {
-          element: '#tour-role-switcher',
-          popover: {
-            title: 'Role Switcher',
-            description:
-              'Switch between Kieran Patel (CI/CD Admission), Nadia Morales (Runtime War Room), and Morgan Vance (CISO Break-Glass Vault). Pulsing dots highlight when another persona needs to act.'
-          }
-        },
-        {
-          element: '#tour-workspace',
-          popover: {
-            title: 'Day-to-Day Persona Console',
-            description:
-              'Start as Kieran Patel to inspect PR #418’s prompt diff and run CI/CD admission. Whatever Kieran deploys directly runs in Nadia’s production War Room.'
-          }
-        },
-        {
-          element: '.xray-drawer',
-          popover: {
-            title: 'X-Ray Telemetry Drawer',
-            description:
-              'Expand this bottom drawer anytime to inspect live W3C traceparent spans, CycloneDX AI-BOM payloads, Sigstore Rekor entries, and IAM Deny * policies.'
-          }
-        },
-        {
-          element: '#tour-lab-controls',
-          popover: {
-            title: 'Lab Controls',
-            description:
-              'Use Lab Tour to replay this orientation, or Reset to restore the baseline sandbox state.'
-          }
-        }
-      ]
+      steps
     });
     driverObj.drive();
-  }, []);
+  }, [state.activeSeat]);
 
   useEffect(() => {
     if (tourLaunchedRef.current) return;

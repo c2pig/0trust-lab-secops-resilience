@@ -232,6 +232,7 @@ export function SocKillSwitchSeat({
           {/* Left Column: LLM Trace + Fleet */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div
+              id="tour-soc-probe"
               style={{
                 padding: '14px',
                 borderRadius: 'var(--radius-md)',
@@ -362,6 +363,7 @@ export function SocKillSwitchSeat({
 
           {/* Right Column: 3-Tier Kill Switchboard */}
           <div
+            id="tour-soc-switchboard"
             style={{
               padding: '14px',
               borderRadius: 'var(--radius-md)',

@@ -545,7 +545,7 @@ export async function createLivePrApi(params: {
 
   const fallbackReason =
     edge.status === 423
-      ? edge.data?.message || 'Start a 3-minute lab session above to open a real GitHub PR.'
+      ? edge.data?.message || 'Start a 5-minute lab session above to open a real GitHub PR.'
       : edge.status >= 400
         ? edge.data?.message || `Live API returned HTTP ${edge.status}.`
         : null;

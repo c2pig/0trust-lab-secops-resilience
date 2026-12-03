@@ -212,6 +212,7 @@ export function MlSecOpsBomSeat({
           </div>
 
           <div
+            id="tour-mlsecops-pinning"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -253,6 +254,7 @@ export function MlSecOpsBomSeat({
       >
         {/* Left: Open Pull Requests Queue */}
         <div
+          id="tour-mlsecops-pr-queue"
           style={{
             border: '1px solid var(--border-subtle)',
             borderRadius: 'var(--radius-md)',
@@ -438,6 +440,7 @@ export function MlSecOpsBomSeat({
             </div>
 
             <button
+              id="tour-mlsecops-ship"
               type="button"
               disabled={busy}
               className="btn btn-primary"
