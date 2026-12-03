@@ -163,74 +163,20 @@ export function MlSecOpsBomSeat({
         </div>
       </div>
 
-      {/* Role-Play Context & Quick Controls Strip */}
-      <div
-        style={{
-          padding: '12px 18px',
-          backgroundColor: 'var(--bg-canvas)',
-          borderBottom: '1px solid var(--border-subtle)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '16px',
-          flexWrap: 'wrap'
-        }}
-      >
-        <div style={{ flex: '1 1 320px' }}>
-          <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--accent-primary-ink)' }}>
-            Your Task
-          </div>
-          <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-            Review incoming AI agent changes below and ensure only safe, untampered prompts reach production.
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
-            <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Production Agent
-            </div>
-            <div
-              style={{
-                fontSize: '13px',
-                fontWeight: 700,
-                marginTop: '2px',
-                color:
-                  deployedBuild?.status === 'DRIFTED_BYPASS'
-                    ? 'var(--accent-amber-ink)'
-                    : deployedBuild?.status === 'ATTESTED'
-                      ? 'var(--accent-emerald-ink)'
-                      : 'var(--text-secondary)'
-              }}
-            >
-              {deployedBuild
-                ? deployedBuild.status === 'DRIFTED_BYPASS'
-                  ? `PR #${deployedBuild.prNumber} Live (Unsafe!)`
-                  : `PR #${deployedBuild.prNumber} Live (Verified)`
-                : 'v1.4.1 (Healthy Baseline)'}
-            </div>
-          </div>
-
-          <div
-            id="tour-mlsecops-pinning"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              padding: '6px 10px',
-              borderRadius: 'var(--radius-sm)',
-              border: `1px solid ${enforceHashPinning ? 'var(--accent-emerald-border)' : 'var(--accent-amber-border)'}`,
-              backgroundColor: enforceHashPinning ? 'var(--accent-emerald-dim)' : 'var(--accent-amber-dim)'
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                Prompt Tamper Protection
-              </div>
-              <div style={{ fontSize: '11px', color: enforceHashPinning ? 'var(--accent-emerald-ink)' : 'var(--accent-amber-ink)' }}>
-                {enforceHashPinning ? 'ON · Blocks tampered prompts' : 'OFF · Any change can ship'}
-              </div>
-            </div>
+      {/* Focused 3-Metric Release Posture Strip */}
+      <div className="secops-posture-strip">
+        <div
+          id="tour-mlsecops-pinning"
+          className="secops-posture-card"
+          style={{
+            borderColor: enforceHashPinning ? 'var(--accent-emerald-border)' : 'var(--accent-amber-border)',
+            backgroundColor: enforceHashPinning ? 'var(--accent-emerald-dim)' : 'var(--accent-amber-dim)'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+              Prompt Tamper Protection
+            </span>
             <button
               type="button"
               className="btn btn-sm"
@@ -238,6 +184,75 @@ export function MlSecOpsBomSeat({
             >
               {enforceHashPinning ? 'Turn OFF' : 'Turn ON'}
             </button>
+          </div>
+          <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+            {enforceHashPinning ? 'Fail-Closed (SHA-256 Enforced)' : 'Permissive (Tag-Only)'}
+          </div>
+          <div style={{ fontSize: '11.5px', color: enforceHashPinning ? 'var(--accent-emerald-ink)' : 'var(--accent-amber-ink)' }}>
+            {enforceHashPinning ? 'Blocks unattested prompt drift (403)' : 'Any prompt change can ship'}
+          </div>
+        </div>
+
+        <div className="secops-posture-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+              Admission Verdict
+            </span>
+            <span
+              className={`badge mono ${
+                isBlocked3A || isAttested ? 'badge-emerald' : isBypassed ? 'badge-amber' : ''
+              }`}
+            >
+              {isBlocked3A ? '403 BLOCKED' : isBypassed ? 'BYPASSED' : isAttested ? 'ATTESTED' : 'PENDING'}
+            </span>
+          </div>
+          <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+            {isBlocked3A
+              ? `PR #${pr.prNumber} Rejected`
+              : isBypassed
+                ? `PR #${pr.prNumber} Unverified`
+                : isAttested
+                  ? `PR #${pr.prNumber} Verified`
+                  : 'Awaiting Gate Run'}
+          </div>
+          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+            5-Gate CycloneDX AI-BOM + Cosign
+          </div>
+        </div>
+
+        <div className="secops-posture-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+              Prod Running Workload
+            </span>
+            <span
+              className={`badge mono ${
+                deployedBuild?.status === 'DRIFTED_BYPASS' ? 'badge-amber' : 'badge-emerald'
+              }`}
+            >
+              {deployedBuild?.status === 'DRIFTED_BYPASS' ? 'DRIFTED' : 'ATTESTED'}
+            </span>
+          </div>
+          <div
+            style={{
+              fontSize: '13.5px',
+              fontWeight: 700,
+              color:
+                deployedBuild?.status === 'DRIFTED_BYPASS'
+                  ? 'var(--accent-amber-ink)'
+                  : deployedBuild?.status === 'ATTESTED'
+                    ? 'var(--accent-emerald-ink)'
+                    : 'var(--text-primary)'
+            }}
+          >
+            {deployedBuild
+              ? deployedBuild.status === 'DRIFTED_BYPASS'
+                ? `PR #${deployedBuild.prNumber} Live (Unsafe!)`
+                : `PR #${deployedBuild.prNumber} Live (Verified)`
+              : 'v1.4.1 (Healthy Baseline)'}
+          </div>
+          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+            agent-erp-support-01 · {deployedBuild?.tag ?? 'v1.4.1'}
           </div>
         </div>
       </div>

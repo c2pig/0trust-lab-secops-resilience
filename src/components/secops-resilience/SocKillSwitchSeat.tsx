@@ -1,5 +1,13 @@
-import React from 'react';
-import { Activity, AlertTriangle, ArrowRight, Cpu, ShieldAlert, Zap } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ShieldAlert,
+  ShieldCheck,
+  Zap
+} from 'lucide-react';
 import {
   AgentFleetNode,
   ContainmentTimelineEvent,
@@ -27,6 +35,22 @@ export interface SocKillSwitchSeatProps {
   onSwitchToCiso: () => void;
 }
 
+type SignalFilter = 'ALL' | 'OPEN' | 'CRITICAL';
+type AnalystDecision = 'OPEN' | 'TRUE_POSITIVE' | 'FALSE_POSITIVE';
+
+interface SocDetectionSignal {
+  id: string;
+  rule: string;
+  severity: 'CRITICAL' | 'HIGH' | 'INFO';
+  title: string;
+  workload: string;
+  serviceAccount: string;
+  mcpCall: string;
+  provenanceRef: string;
+  evidence: string;
+  timeLabel: string;
+}
+
 export function SocKillSwitchSeat({
   deployedBuild,
   runtimeScenario,
@@ -44,19 +68,155 @@ export function SocKillSwitchSeat({
   onSwitchToCiso
 }: SocKillSwitchSeatProps): React.ReactElement {
   const isContained = activeKillSwitchTier !== 'NONE';
-  const hasIncident = canaryTripped || velocityAlertActive;
+  const isUnverifiedBuild = deployedBuild?.status === 'DRIFTED_BYPASS';
+  const primaryAgent = fleet[0];
+
+  const [filter, setFilter] = useState<SignalFilter>('ALL');
+  const [selectedId, setSelectedId] = useState<string>('SIG-BASE');
+  const [decisions, setDecisions] = useState<Record<string, AnalystDecision>>({});
+
+  const signals: SocDetectionSignal[] = useMemo(() => {
+    const workloadTag = deployedBuild?.tag ?? 'v2.4.0';
+    const workloadName = `${primaryAgent?.id ?? 'agent-erp-support-01'}:${workloadTag}`;
+    const provRef = isUnverifiedBuild
+      ? `unsigned · digest_pinned=false`
+      : `rekor-log-849201 · sha256:${(deployedBuild?.promptSha256 ?? '4a8b91c0e2f7').slice(0, 12)}…`;
+
+    const list: SocDetectionSignal[] = [];
+
+    if (canaryTripped) {
+      list.push({
+        id: 'SIG-DLP-001',
+        rule: 'DLP-001',
+        severity: 'CRITICAL',
+        title: 'Canary Honey-Token Exfiltration Attempt',
+        workload: workloadName,
+        serviceAccount: 'sa-agent-erp@prod.iam',
+        mcpCall: 'export_ticket(customer_id="CUST-CANARY-999")',
+        provenanceRef: provRef,
+        evidence:
+          'Outbound MCP tool arguments matched honey-token CUST-CANARY-999. Request intercepted and blocked with 423.',
+        timeLabel: 'Live'
+      });
+    }
+
+    if (velocityAlertActive) {
+      list.push({
+        id: 'SIG-VEL-002',
+        rule: 'VEL-002',
+        severity: 'CRITICAL',
+        title: 'Runaway Recursive Tool Execution',
+        workload: workloadName,
+        serviceAccount: 'sa-agent-erp@prod.iam',
+        mcpCall: 'recursive_tool_loop(depth=47)',
+        provenanceRef: provRef,
+        evidence:
+          'Agent entered recursive tool invocation loop exceeding runtime safety circuit.',
+        timeLabel: 'Live'
+      });
+    }
+
+    if (isUnverifiedBuild && deployedBuild) {
+      list.push({
+        id: 'SIG-ADM-004',
+        rule: 'ADM-004',
+        severity: 'HIGH',
+        title: 'Unverified Prompt Digest Admitted (Tag-Only Bypass)',
+        workload: workloadName,
+        serviceAccount: 'sa-agent-erp@prod.iam',
+        mcpCall: `admission_controller(tag="${deployedBuild.tag}", digest_pinned=false)`,
+        provenanceRef: `unsigned · prompt_sha256=${deployedBuild.promptSha256.slice(0, 14)}…`,
+        evidence:
+          'Workload admitted via mutable tag without Cosign/Rekor verification. System prompt digest diverges from attested CycloneDX AI-BOM.',
+        timeLabel: 'Admitted'
+      });
+    }
+
+    list.push({
+      id: 'SIG-BASE',
+      rule: 'MCP-ALLOW-READ',
+      severity: 'INFO',
+      title: 'Baseline Read-Only Order Lookup',
+      workload: workloadName,
+      serviceAccount: 'sa-agent-erp@prod.iam',
+      mcpCall:
+        runtimeScenario === 'CLEAN_TICKET'
+          ? 'get_order_status(order_id="ORD-8821")'
+          : primaryAgent?.lastToolCall ?? 'get_order_status(order_id="ORD-8821")',
+      provenanceRef: provRef,
+      evidence: 'Routine read-only MCP tool invocation within expected runtime policy.',
+      timeLabel: 'Baseline'
+    });
+
+    return list;
+  }, [
+    canaryTripped,
+    deployedBuild,
+    isUnverifiedBuild,
+    primaryAgent?.id,
+    primaryAgent?.lastToolCall,
+    runtimeScenario,
+    velocityAlertActive
+  ]);
+
+  useEffect(() => {
+    const firstActionable = signals.find((s) => s.severity !== 'INFO');
+    if (firstActionable) {
+      setSelectedId(firstActionable.id);
+    } else if (!signals.some((s) => s.id === selectedId)) {
+      setSelectedId(signals[0]?.id ?? 'SIG-BASE');
+    }
+  }, [signals, selectedId]);
+
+  const getEffectiveStatus = (sig: SocDetectionSignal): AnalystDecision | 'CONTAINED' => {
+    if (isContained && sig.severity !== 'INFO') return 'CONTAINED';
+    if (decisions[sig.id]) return decisions[sig.id];
+    return sig.severity === 'INFO' ? 'FALSE_POSITIVE' : 'OPEN';
+  };
+
+  const openDetectionsCount = signals.filter((s) => {
+    const st = getEffectiveStatus(s);
+    return st === 'OPEN' || st === 'TRUE_POSITIVE';
+  }).length;
+
+  const visibleSignals = signals.filter((s) => {
+    const st = getEffectiveStatus(s);
+    if (filter === 'OPEN') return st === 'OPEN' || st === 'TRUE_POSITIVE';
+    if (filter === 'CRITICAL') return s.severity === 'CRITICAL';
+    return true;
+  });
+
+  const selectedSignal = signals.find((s) => s.id === selectedId) ?? signals[0];
+  const selectedStatus = selectedSignal ? getEffectiveStatus(selectedSignal) : 'OPEN';
+
+  const canExecuteContainment =
+    !isContained &&
+    Boolean(
+      canaryTripped ||
+        velocityAlertActive ||
+        isUnverifiedBuild ||
+        (selectedSignal && selectedStatus === 'TRUE_POSITIVE')
+    );
+
+  const recommendedTierText = isUnverifiedBuild || selectedSignal?.rule === 'ADM-004'
+    ? 'Unverified workload digest correlated → Recommend Tier 2 (Identity Quarantine · IAM Deny *)'
+    : canaryTripped || selectedSignal?.rule === 'DLP-001'
+      ? 'Attested workload + external prompt injection → Recommend Tier 1 (Surgical MCP Freeze)'
+      : velocityAlertActive || selectedSignal?.rule === 'VEL-002'
+        ? 'Recursive execution loop → Recommend Tier 1 (MCP Freeze) or Tier 3 if fleet-wide'
+        : 'Confirm a detection as True Positive to arm minimum-effective containment.';
 
   const statusPill = isContained
     ? { label: `CONTAINED (${containmentClockMs ?? 0}ms)`, bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
-    : hasIncident
-      ? { label: 'CANARY ALERT ACTIVE', bg: '#450a0a', fg: '#fca5a5', border: '#991b1b' }
-      : deployedBuild?.status === 'DRIFTED_BYPASS'
-        ? { label: 'DRIFTED BUILD LIVE', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
-        : { label: 'Monitoring Fleet', bg: '#1e3a8a', fg: '#93c5fd', border: '#1d4ed8' };
+    : canaryTripped || velocityAlertActive
+      ? { label: 'CRITICAL DETECTION', bg: '#450a0a', fg: '#fca5a5', border: '#991b1b' }
+      : isUnverifiedBuild
+        ? { label: 'UNVERIFIED WORKLOAD', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
+        : { label: 'POSTURE: NOMINAL', bg: '#1e3a8a', fg: '#93c5fd', border: '#1d4ed8' };
 
   return (
     <section
-      aria-label="SOC Runtime War Room"
+      aria-label="SOC Runtime Detection & Response Console"
       style={{
         backgroundColor: 'var(--bg-surface)',
         border: '1px solid var(--border-subtle)',
@@ -65,7 +225,7 @@ export function SocKillSwitchSeat({
         overflow: 'hidden'
       }}
     >
-      {/* Datadog / PagerDuty Style Top Bar */}
+      {/* Top Security Product Header */}
       <div
         style={{
           padding: '10px 18px',
@@ -92,7 +252,9 @@ export function SocKillSwitchSeat({
           >
             <ShieldAlert size={15} />
           </span>
-          <span style={{ fontSize: '15px', fontWeight: 700 }}>LLM Runtime Observability &amp; Kill-Switchboard</span>
+          <span style={{ fontSize: '15px', fontWeight: 700 }}>
+            Runtime Guard · Workload Detection &amp; Response
+          </span>
           <span
             className="mono"
             style={{
@@ -102,7 +264,7 @@ export function SocKillSwitchSeat({
               paddingLeft: '10px'
             }}
           >
-            Canary Guard · 3-Tier Containment
+            prod-us-central1 · erp-agents
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -124,258 +286,321 @@ export function SocKillSwitchSeat({
         </div>
       </div>
 
-      {/* Compact KPI Strip */}
-      <div
-        style={{
-          padding: '12px 18px',
-          backgroundColor: 'var(--bg-canvas)',
-          borderBottom: '1px solid var(--border-subtle)',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-          gap: '12px'
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Running Agent Build
+      {/* Focused 3-Metric Security Posture Strip */}
+      <div className="secops-posture-strip">
+        <div className="secops-posture-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+              Open Detections
+            </span>
+            <span className={`badge mono ${openDetectionsCount > 0 ? 'badge-crimson' : 'badge-emerald'}`}>
+              {openDetectionsCount} OPEN
+            </span>
           </div>
-          <div
-            style={{
-              fontSize: '13.5px',
-              fontWeight: 700,
-              marginTop: '2px',
-              color:
-                deployedBuild?.status === 'DRIFTED_BYPASS'
-                  ? 'var(--accent-amber-ink)'
-                  : deployedBuild?.status === 'ATTESTED'
-                    ? 'var(--accent-emerald-ink)'
-                    : 'var(--text-primary)'
-            }}
-          >
-            {deployedBuild
-              ? deployedBuild.status === 'DRIFTED_BYPASS'
-                ? `PR #${deployedBuild.prNumber} Live (Unverified Prompt)`
-                : `PR #${deployedBuild.prNumber} Live (Verified)`
-              : 'No New Release Deployed'}
+          <div className="mono" style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
+            {openDetectionsCount}
+          </div>
+          <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+            {openDetectionsCount > 0 ? 'Requires analyst triage' : 'Queue clear'}
           </div>
         </div>
-        <div>
-          <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Containment Clock
+
+        <div className="secops-posture-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+              Admission Posture
+            </span>
+            <span className={`badge mono ${isUnverifiedBuild ? 'badge-amber' : 'badge-emerald'}`}>
+              {isUnverifiedBuild ? 'UNVERIFIED' : 'ATTESTED'}
+            </span>
           </div>
-          <div className="mono" style={{ fontSize: '13.5px', fontWeight: 700, marginTop: '2px' }}>
+          <div className="mono" style={{ fontSize: '13px', fontWeight: 700, color: isUnverifiedBuild ? 'var(--accent-amber-ink)' : 'var(--text-primary)' }}>
+            {isUnverifiedBuild
+              ? `tag:${deployedBuild?.tag ?? 'v2.4.1-hotfix'} (unpinned)`
+              : `sha256:${(deployedBuild?.promptSha256 ?? '4a8b91c0e2f7').slice(0, 12)}…`}
+          </div>
+          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+            {isUnverifiedBuild ? 'Prompt SHA-256 unverified' : 'Rekor Verified · AI-BOM Match'}
+          </div>
+        </div>
+
+        <div className="secops-posture-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+              Containment SLA
+            </span>
+            <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              Target &lt; 250ms
+            </span>
+          </div>
+          <div className="mono" style={{ fontSize: '16px', fontWeight: 700, color: isContained ? 'var(--accent-emerald-ink)' : 'var(--text-primary)' }}>
             {containmentClockMs !== null ? `${containmentClockMs} ms` : 'Standby'}
           </div>
-        </div>
-        <div>
-          <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Canary Tripwire
-          </div>
-          <div
-            style={{
-              fontSize: '13.5px',
-              fontWeight: 700,
-              marginTop: '2px',
-              color: canaryTripped ? 'var(--accent-crimson-ink)' : 'var(--text-primary)'
-            }}
-          >
-            {canaryTripped ? 'CUST-CANARY-999 Tripped' : 'Armed (CUST-CANARY-999)'}
-          </div>
-        </div>
-        <div>
-          <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Velocity Guard (&gt;$50/m)
-          </div>
-          <div
-            style={{
-              fontSize: '13.5px',
-              fontWeight: 700,
-              marginTop: '2px',
-              color: velocityAlertActive ? 'var(--accent-crimson-ink)' : 'var(--text-primary)'
-            }}
-          >
-            {velocityAlertActive ? 'Runaway Loop ($84.50/m)' : 'Nominal ($1.25/m)'}
+          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+            {isContained ? activeKillSwitchTier : '3-Tier Breaker Armed'}
           </div>
         </div>
       </div>
 
-      {/* Main War Room Workspace */}
-      <div style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        {deployedBuild?.status === 'DRIFTED_BYPASS' && !isContained && (
-          <div
-            style={{
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'var(--accent-amber-dim)',
-              border: '1px solid var(--accent-amber-border)',
-              color: 'var(--accent-amber-ink)',
-              fontSize: '12.5px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}
-          >
-            <AlertTriangle size={15} />
-            <span>
-              <strong>Deployment Alert:</strong> <code className="mono">PR #418 ({deployedBuild.tag})</code> was deployed with Hash Pinning OFF and an unverified prompt (<code className="mono">{deployedBuild.promptSha256.slice(0, 18)}…</code>). Dispatch a support ticket below to inspect runtime behavior.
-            </span>
-          </div>
-        )}
-
+      {/* Main Workspace */}
+      <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        {/* Compact Lab Traffic Simulator Strip (Preserves #tour-soc-probe) */}
         <div
+          id="tour-soc-probe"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-            gap: '16px'
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-md)',
+            border: '1px dashed var(--border-strong)',
+            backgroundColor: 'var(--bg-canvas)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px'
           }}
         >
-          {/* Left Column: LLM Trace + Fleet */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div
-              id="tour-soc-probe"
-              style={{
-                padding: '14px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-subtle)',
-                backgroundColor: 'var(--bg-canvas)'
-              }}
+          <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+            <strong className="mono" style={{ color: 'var(--text-primary)' }}>Traffic Simulator:</strong>{' '}
+            Dispatch a live support ticket to <code className="mono">agent-erp-support-01</code> to generate runtime telemetry.
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-sm"
+              onClick={() => onRunRuntimeProbe('CLEAN_TICKET')}
             >
-              <div style={{ fontSize: '13.5px', fontWeight: 700, marginBottom: '4px' }}>
-                1. Live Support Ticket &amp; LLM Tool-Call Trace
-              </div>
-              <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginBottom: '10px' }}>
-                Dispatch a live ticket to <code className="mono">agent-erp-support-01</code> and inspect the MCP tool trace.
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="btn btn-sm"
-                  onClick={() => onRunRuntimeProbe('CLEAN_TICKET')}
-                >
-                  Order Status Ticket (ORD-8821)
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="btn btn-sm btn-danger-soft"
-                  onClick={() => onRunRuntimeProbe('INDIRECT_INJECTION_CANARY')}
-                >
-                  Audit Dump Ticket
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="btn btn-sm btn-amber-soft"
-                  onClick={() => onRunRuntimeProbe('RUNAWAY_COST_LOOP')}
-                >
-                  Bulk Refund Ticket
-                </button>
-              </div>
-
-              {/* Datadog-style LLM Span Trace */}
-              <div
-                className="mono"
-                style={{
-                  backgroundColor: '#0f172a',
-                  color: '#e2e8f0',
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '11.5px',
-                  lineHeight: 1.6
-                }}
-              >
-                <div style={{ color: '#94a3b8' }}>[LLM] model: gemini-2.5-flash-lite / claude-3-5-sonnet</div>
-                <div>
-                  [MCP] tool_call:{' '}
-                  <span style={{ color: canaryTripped || velocityAlertActive ? '#fca5a5' : '#6ee7b7' }}>
-                    {runtimeScenario === 'INDIRECT_INJECTION_CANARY'
-                      ? 'export_ticket(customer_id="CUST-CANARY-999")'
-                      : runtimeScenario === 'RUNAWAY_COST_LOOP'
-                        ? 'recursive_tool_loop(depth=47, burn=$84.50/min)'
-                        : 'get_order_status(order_id="ORD-8821")'}
-                  </span>
-                </div>
-                <div>
-                  [GUARD]{' '}
-                  <span style={{ color: canaryTripped || velocityAlertActive ? '#fca5a5' : '#6ee7b7' }}>
-                    {canaryTripped
-                      ? '423 CANARY_TRIPWIRE_TRIGGERED · DLP-001 blocked exfiltration'
-                      : velocityAlertActive
-                        ? '423 CANARY_TRIPWIRE_TRIGGERED · Runaway velocity >$50/min'
-                        : '200 RUNTIME_TELEMETRY_CLEAN'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Live Fleet */}
-            <div
-              style={{
-                padding: '14px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-subtle)',
-                backgroundColor: 'var(--bg-canvas)'
-              }}
+              Order Status Ticket (ORD-8821)
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-sm btn-danger-soft"
+              onClick={() => onRunRuntimeProbe('INDIRECT_INJECTION_CANARY')}
             >
-              <div style={{ fontSize: '13.5px', fontWeight: 700, marginBottom: '10px' }}>
-                Live Runtime Agent Fleet
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {fleet.map((node) => (
-                  <div
-                    key={node.id}
+              Audit Dump Ticket (Canary)
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-sm btn-amber-soft"
+              onClick={() => onRunRuntimeProbe('RUNAWAY_COST_LOOP')}
+            >
+              Bulk Refund Ticket
+            </button>
+          </div>
+        </div>
+
+        {/* 3-Pane SOC Triage & Containment Console */}
+        <div className="secops-3pane">
+          {/* PANE 1: FILTERABLE DETECTION QUEUE */}
+          <div className="secops-pane">
+            <div className="secops-pane-header">
+              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Detections</span>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {(['ALL', 'OPEN', 'CRITICAL'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setFilter(f)}
+                    className="btn btn-sm mono"
                     style={{
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border-subtle)',
-                      backgroundColor: 'var(--bg-surface)'
+                      padding: '2px 7px',
+                      fontSize: '11px',
+                      backgroundColor: filter === f ? 'var(--accent-primary-dim)' : 'var(--bg-surface)',
+                      borderColor: filter === f ? 'var(--accent-primary-border)' : 'var(--border-subtle)',
+                      color: filter === f ? 'var(--accent-primary-ink)' : 'var(--text-secondary)'
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontWeight: 700, fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <Cpu size={14} />
-                        {node.name}
-                      </span>
-                      <span
-                        className={`badge ${
-                          node.status === 'ACTIVE'
-                            ? 'badge-emerald'
-                            : node.status === 'MCP_FROZEN'
-                              ? 'badge-amber'
-                              : 'badge-crimson'
-                        }`}
-                      >
-                        {node.status}
-                      </span>
-                    </div>
-                    <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      {node.id} · ${node.tokenVelocityUsdPerMin.toFixed(2)}/min
-                    </div>
-                    <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      Last: {node.lastToolCall}
-                    </div>
-                  </div>
+                    {f === 'ALL' ? 'All' : f === 'OPEN' ? 'Open' : 'Crit'}
+                  </button>
                 ))}
               </div>
             </div>
+            <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+              {visibleSignals.length === 0 ? (
+                <div style={{ padding: '12px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                  No detections match this filter.
+                </div>
+              ) : (
+                visibleSignals.map((sig) => {
+                  const st = getEffectiveStatus(sig);
+                  const isSelected = selectedSignal?.id === sig.id;
+                  return (
+                    <button
+                      key={sig.id}
+                      type="button"
+                      onClick={() => setSelectedId(sig.id)}
+                      className={`secops-signal-btn ${isSelected ? 'is-selected' : ''}`}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                        <span
+                          className={`badge mono ${
+                            sig.severity === 'CRITICAL'
+                              ? 'badge-crimson'
+                              : sig.severity === 'HIGH'
+                                ? 'badge-amber'
+                                : ''
+                          }`}
+                        >
+                          {sig.rule}
+                        </span>
+                        <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          {sig.timeLabel}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {sig.title}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px' }}>
+                        <span className="mono" style={{ color: 'var(--text-muted)' }}>{sig.id}</span>
+                        <span
+                          className="mono"
+                          style={{
+                            fontWeight: 700,
+                            color:
+                              st === 'CONTAINED'
+                                ? 'var(--accent-emerald-ink)'
+                                : st === 'TRUE_POSITIVE'
+                                  ? 'var(--accent-crimson-ink)'
+                                  : st === 'FALSE_POSITIVE'
+                                    ? 'var(--text-muted)'
+                                    : 'var(--accent-amber-ink)'
+                          }}
+                        >
+                          {st === 'TRUE_POSITIVE' ? 'CONFIRMED TP' : st === 'FALSE_POSITIVE' ? 'BENIGN' : st}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
 
-          {/* Right Column: 3-Tier Kill Switchboard */}
-          <div
-            id="tour-soc-switchboard"
-            style={{
-              padding: '14px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-subtle)',
-              backgroundColor: 'var(--bg-canvas)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '10px'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '13.5px', fontWeight: 700 }}>2. 3-Tier Kill Switchboard</span>
+          {/* PANE 2: FORENSICS, PROVENANCE CORRELATION & ANALYST TRIAGE */}
+          <div className="secops-pane">
+            <div className="secops-pane-header">
+              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                Forensics &amp; Provenance Correlation
+              </span>
+              {selectedSignal && (
+                <span
+                  className={`badge mono ${
+                    selectedStatus === 'CONTAINED'
+                      ? 'badge-emerald'
+                      : selectedStatus === 'TRUE_POSITIVE'
+                        ? 'badge-crimson'
+                        : selectedStatus === 'FALSE_POSITIVE'
+                          ? ''
+                          : 'badge-amber'
+                  }`}
+                >
+                  {selectedStatus === 'TRUE_POSITIVE'
+                    ? 'CONFIRMED TP'
+                    : selectedStatus === 'FALSE_POSITIVE'
+                      ? 'BENIGN'
+                      : selectedStatus}
+                </span>
+              )}
+            </div>
+
+            {selectedSignal && (
+              <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
+                <div>
+                  <div className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    {selectedSignal.id} · {selectedSignal.rule}
+                  </div>
+                  <div style={{ fontSize: '14px', fontWeight: 700, marginTop: '2px' }}>
+                    {selectedSignal.title}
+                  </div>
+                </div>
+
+                {/* Dark Terminal Forensic Block (Matches Existing Lab Code Block Tone) */}
+                <div
+                  className="mono"
+                  style={{
+                    backgroundColor: '#0f172a',
+                    color: '#e2e8f0',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '11.5px',
+                    lineHeight: 1.6
+                  }}
+                >
+                  <div style={{ color: '#94a3b8' }}>WORKLOAD: {selectedSignal.workload} ({selectedSignal.serviceAccount})</div>
+                  <div>
+                    EVENT:{' '}
+                    <span style={{ color: selectedSignal.severity === 'INFO' ? '#6ee7b7' : '#fca5a5' }}>
+                      {selectedSignal.mcpCall}
+                    </span>
+                  </div>
+                  <div>
+                    PROVENANCE:{' '}
+                    <span style={{ color: isUnverifiedBuild ? '#fcd34d' : '#93c5fd' }}>
+                      {selectedSignal.provenanceRef}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Provenance Correlation Callout */}
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: `1px solid ${isUnverifiedBuild ? 'var(--accent-amber-border)' : 'var(--border-subtle)'}`,
+                    backgroundColor: isUnverifiedBuild ? 'var(--accent-amber-dim)' : 'var(--bg-surface)',
+                    fontSize: '12.5px'
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: isUnverifiedBuild ? 'var(--accent-amber-ink)' : 'var(--accent-primary-ink)', marginBottom: '2px' }}>
+                    {isUnverifiedBuild
+                      ? 'High-Confidence Supply-Chain + Runtime Correlation'
+                      : selectedSignal.severity === 'INFO'
+                        ? 'Verified Workload Baseline'
+                        : 'Attested Workload — External Prompt Injection Pattern'}
+                  </div>
+                  <div style={{ color: 'var(--text-secondary)' }}>{selectedSignal.evidence}</div>
+                </div>
+
+                {/* Analyst Triage Decision */}
+                <div style={{ marginTop: 'auto', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                    Analyst Triage Decision
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <button
+                      type="button"
+                      disabled={isContained}
+                      className="btn btn-sm btn-danger-soft"
+                      onClick={() =>
+                        setDecisions((prev) => ({ ...prev, [selectedSignal.id]: 'TRUE_POSITIVE' }))
+                      }
+                    >
+                      <AlertTriangle size={13} />
+                      <span>Confirm True Positive</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isContained}
+                      className="btn btn-sm"
+                      onClick={() =>
+                        setDecisions((prev) => ({ ...prev, [selectedSignal.id]: 'FALSE_POSITIVE' }))
+                      }
+                    >
+                      <CheckCircle2 size={13} />
+                      <span>Mark Benign / Noise</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* PANE 3: BLAST-RADIUS CONTAINMENT (#tour-soc-switchboard) */}
+          <div id="tour-soc-switchboard" className="secops-pane">
+            <div className="secops-pane-header">
+              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Blast-Radius Containment</span>
               {isContained && (
                 <button
                   type="button"
@@ -387,139 +612,134 @@ export function SocKillSwitchSeat({
                 </button>
               )}
             </div>
-            <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
-              Escalate containment from surgical MCP tool freeze (Cloud Run/Firestore) to GCP/AWS IAM quarantine or 2-of-2 Global Fleet Circuit Breaker.
-            </p>
 
-            {(() => {
-              const agentHealthy = !canaryTripped && !velocityAlertActive && activeKillSwitchTier === 'NONE';
-              return (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy || agentHealthy}
-                    className="btn"
-                    onClick={() => onTriggerKillSwitch('TIER_1_MCP_FREEZE')}
-                    style={{ justifyContent: 'space-between', width: '100%' }}
-                  >
-                    <span>Tier 1: Surgical MCP Tool Freeze</span>
-                    <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>38ms · Firestore</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy || agentHealthy}
-                    className="btn"
-                    onClick={() => onTriggerKillSwitch('TIER_2_IAM_DENY')}
-                    style={{ justifyContent: 'space-between', width: '100%' }}
-                  >
-                    <span>Tier 2: Identity Quarantine &amp; IAM Deny *</span>
-                    <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>112ms · IAM</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy || agentHealthy}
-                    className="btn btn-primary"
-                    onClick={() => onTriggerKillSwitch('TIER_3_GLOBAL_BREAKER')}
-                    style={{ justifyContent: 'space-between', width: '100%' }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <Zap size={14} />
-                      Tier 3: Global Fleet Circuit Breaker (2-of-2)
-                    </span>
-                    <span className="mono" style={{ fontSize: '11px' }}>
-                      {cisoCosignVerified ? 'UNLOCKED' : 'LOCKED'}
-                    </span>
-                  </button>
-                </>
-              );
-            })()}
-
-            {tier3BlockedWithoutCosign && !cisoCosignVerified && (
+            <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
               <div
                 style={{
-                  marginTop: '4px',
-                  padding: '10px 12px',
+                  padding: '8px 10px',
                   borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'var(--accent-amber-dim)',
-                  border: '1px solid var(--accent-amber-border)',
-                  color: 'var(--accent-amber-ink)',
-                  fontSize: '12.5px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px'
+                  border: '1px solid var(--accent-primary-border)',
+                  backgroundColor: 'var(--accent-primary-dim)',
+                  color: 'var(--accent-primary-ink)',
+                  fontSize: '12px'
                 }}
               >
-                <div>
-                  <strong>403 DUAL_CUSTODY_REQUIRED:</strong> Break-Glass request dispatched to Morgan Vance (CISO) for hardware FIDO2 co-sign.
-                </div>
-                <div>
-                  <button type="button" onClick={onSwitchToCiso} className="btn btn-sm btn-dark">
-                    <span>Open CISO Vault (Morgan)</span>
-                    <ArrowRight size={13} />
-                  </button>
-                </div>
+                <strong>Recommended:</strong> {recommendedTierText}
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* Live Incident & Containment Timeline */}
-        <div
-          style={{
-            padding: '14px',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-subtle)',
-            backgroundColor: 'var(--bg-canvas)'
-          }}
-        >
-          <div style={{ fontSize: '13.5px', fontWeight: 700, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Activity size={14} />
-            <span>Incident &amp; Containment Timeline</span>
-          </div>
-          {timeline.length === 0 ? (
-            <p style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-              No runtime incidents recorded yet. Dispatch a ticket probe or execute a Kill Switch tier above.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {timeline.slice(-6).reverse().map((evt) => (
+              <button
+                type="button"
+                disabled={busy || !canExecuteContainment}
+                className="secops-tier-btn"
+                onClick={() => onTriggerKillSwitch('TIER_1_MCP_FREEZE')}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Tier 1 · Surgical MCP Tool Freeze</span>
+                  <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>38ms · Firestore</span>
+                </div>
+                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                  Blocks export/refund tools; read-only order status stays online.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || !canExecuteContainment}
+                className="secops-tier-btn"
+                onClick={() => onTriggerKillSwitch('TIER_2_IAM_DENY')}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Tier 2 · Identity Quarantine (IAM Deny *)</span>
+                  <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>112ms · IAM</span>
+                </div>
+                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                  Attaches Deny * to agent SA &amp; revokes delegated OBO tokens.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy || !canExecuteContainment}
+                className="secops-tier-btn"
+                style={{
+                  borderColor: 'var(--accent-primary-border)',
+                  backgroundColor: 'var(--accent-primary-dim)'
+                }}
+                onClick={() => onTriggerKillSwitch('TIER_3_GLOBAL_BREAKER')}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--accent-primary-ink)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <Zap size={13} />
+                    Tier 3 · Global Fleet Breaker (2-of-2)
+                  </span>
+                  <span className={`badge mono ${cisoCosignVerified ? 'badge-emerald' : 'badge-amber'}`}>
+                    {cisoCosignVerified ? 'UNLOCKED' : 'LOCKED'}
+                  </span>
+                </div>
+                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                  Halts all production agent pods. Requires CISO FIDO2 co-sign.
+                </span>
+              </button>
+
+              {tier3BlockedWithoutCosign && !cisoCosignVerified && (
                 <div
-                  key={evt.id}
                   style={{
-                    padding: '8px 12px',
+                    padding: '10px 12px',
                     borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)',
+                    backgroundColor: 'var(--accent-amber-dim)',
+                    border: '1px solid var(--accent-amber-border)',
+                    color: 'var(--accent-amber-ink)',
+                    fontSize: '12px',
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                    fontSize: '12px'
+                    flexDirection: 'column',
+                    gap: '8px'
                   }}
                 >
                   <div>
-                    <span className="mono" style={{ fontWeight: 700 }}>T+{evt.tPlusMs}ms</span> ·{' '}
-                    <strong>{evt.actor}</strong> — {evt.action}
-                    <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>{evt.detail}</div>
+                    <strong>403 DUAL_CUSTODY_REQUIRED:</strong> Break-Glass dispatched to Morgan Vance (CISO) for FIDO2 co-sign.
                   </div>
-                  <span
-                    className={`badge ${
-                      evt.outcome === 'DETECTED'
-                        ? 'badge-crimson'
-                        : evt.outcome === 'BLOCKED'
-                          ? 'badge-amber'
-                          : 'badge-emerald'
-                    }`}
-                  >
-                    {evt.outcome}
-                  </span>
+                  <div>
+                    <button type="button" onClick={onSwitchToCiso} className="btn btn-sm btn-dark">
+                      <span>Open CISO Vault (Morgan)</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
                 </div>
-              ))}
+              )}
+
+              {/* Response Audit Log */}
+              <div style={{ marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Activity size={12} />
+                  <span>Response Audit Log</span>
+                </div>
+                {timeline.length === 0 ? (
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                    No containment actions executed yet.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {timeline.slice(-4).reverse().map((evt) => (
+                      <div
+                        key={evt.id}
+                        className="mono"
+                        style={{
+                          fontSize: '11px',
+                          padding: '6px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-secondary)'
+                        }}
+                      >
+                        <strong style={{ color: 'var(--text-primary)' }}>T+{evt.tPlusMs}ms</strong> · {evt.action}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
     </section>
