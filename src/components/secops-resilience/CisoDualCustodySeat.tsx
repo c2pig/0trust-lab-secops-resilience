@@ -171,6 +171,7 @@ export function CisoDualCustodySeat({
       {/* Main Vault Body */}
       <div style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div
+          id="tour-ciso-cosign"
           style={{
             padding: '16px',
             borderRadius: 'var(--radius-md)',

@@ -602,7 +602,7 @@ export function LabLeaseGuard({
         ) : (
           <>
             <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', margin: 0 }}>
-              Complete the Cloudflare Turnstile check to claim exclusive access to this lab for 3 minutes.
+              Complete the Cloudflare Turnstile check to claim exclusive access to this lab for 5 minutes.
             </p>
 
             <div ref={widgetContainerRef} />
