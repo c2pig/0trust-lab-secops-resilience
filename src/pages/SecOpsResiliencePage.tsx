@@ -132,7 +132,7 @@ export function SecOpsResiliencePage({
           title: 'Task 3 · Ship & Hand Off to SOC',
           description:
             '<strong>Task:</strong> Click <strong>Ship PR</strong> to run the 5-gate pipeline. Whatever deploys here runs live in Nadia’s Production War Room.',
-          nextBtnText: 'Continue to Nadia Morales →',
+          nextBtnText: 'Next: Nadia →',
           onNextClick: () => switchSeatAndAdvance('soc-commander', 'next')
         }
       }
@@ -156,7 +156,7 @@ export function SecOpsResiliencePage({
           title: 'Task · Escalate 3-Tier Containment',
           description:
             '<strong>Task:</strong> Contain threats with <strong>Tier 1</strong> (MCP Freeze), <strong>Tier 2</strong> (IAM Quarantine), or request <strong>Tier 3</strong> (Global Fleet Breaker)—which fails closed (<code class="mono">403</code>) until Morgan co-signs.',
-          nextBtnText: 'Continue to Morgan Vance →',
+          nextBtnText: 'Next: Morgan →',
           onNextClick: () => switchSeatAndAdvance('ciso-cosigner', 'next')
         }
       }
@@ -187,7 +187,12 @@ export function SecOpsResiliencePage({
         popover: {
           title: 'Lab Controls',
           description:
-            'Click <strong>Lab Tour</strong> from any persona for that role’s guided tasks, <strong>Lab Flow</strong> for the architecture diagram, or <strong>Reset</strong> to restore the baseline sandbox.'
+            'Click <strong>Lab Tour</strong> from any persona for that role’s guided tasks, <strong>Lab Flow</strong> for the architecture diagram, or <strong>Reset</strong> to restore the baseline sandbox.',
+          doneBtnText: 'Done',
+          onNextClick: () => {
+            setState((prev) => ({ ...prev, activeSeat: 'mlsecops' }));
+            driverObj?.destroy();
+          }
         }
       }
     ];

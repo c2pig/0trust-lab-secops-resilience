@@ -1358,3 +1358,34 @@ pre,
   }
 }
 
+/* Driver.js Tour Popover Footer & Button Alignment */
+.driver-popover {
+  max-width: 360px !important;
+}
+
+.driver-popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.driver-popover-progress-text {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.driver-popover-navigation-btns {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.driver-popover-navigation-btns button {
+  white-space: nowrap;
+}
+
+
