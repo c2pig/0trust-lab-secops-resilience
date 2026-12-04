@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, Clock, Compass, GitBranch, RotateCcw } from 'lucide-react';
+import { Activity, ArrowLeft, Clock, Compass, LayoutGrid, RotateCcw } from 'lucide-react';
 import { driver, type DriveStep } from 'driver.js';
 import 'driver.js/dist/driver.css';
 import {
@@ -31,7 +31,7 @@ import { XRayDecodedProofSection, XRayTelemetryDrawer } from '../components/XRay
 import { MlSecOpsBomSeat } from '../components/secops-resilience/MlSecOpsBomSeat';
 import { SocKillSwitchSeat } from '../components/secops-resilience/SocKillSwitchSeat';
 import { CisoDualCustodySeat } from '../components/secops-resilience/CisoDualCustodySeat';
-import { LabFlowModal } from '../components/secops-resilience/LabFlowModal';
+import { LabBriefModal } from '../components/secops-resilience/LabBriefModal';
 import { ObservabilitySpan } from '../types';
 
 export interface SecOpsResiliencePageProps {
@@ -190,7 +190,7 @@ export function SecOpsResiliencePage({
         popover: {
           title: 'Lab Controls',
           description:
-            'Click <strong>Lab Tour</strong> from any persona for that role’s guided tasks, <strong>Lab Flow</strong> for the architecture diagram, or <strong>Reset</strong> to restore the baseline sandbox.',
+            'Click <strong>Lab Tour</strong> from any persona for that role’s guided tasks, <strong>Lab Brief</strong> for the Scenarios &amp; Objective diagrams, or <strong>Reset</strong> to restore the baseline sandbox.',
           doneBtnText: 'Done',
           onNextClick: () => {
             setState((prev) => ({ ...prev, activeSeat: 'mlsecops' }));
@@ -907,8 +907,8 @@ export function SecOpsResiliencePage({
                 className="btn btn-sm"
                 style={{ fontSize: '13px' }}
               >
-                <GitBranch size={14} />
-                <span>Lab Flow</span>
+                <LayoutGrid size={14} />
+                <span>Lab Brief</span>
               </button>
               <button
                 type="button"
@@ -1058,7 +1058,7 @@ export function SecOpsResiliencePage({
         onClear={() => setSpans([])}
       />
 
-      <LabFlowModal open={showLabFlow} onClose={() => setShowLabFlow(false)} />
+      <LabBriefModal open={showLabFlow} onClose={() => setShowLabFlow(false)} />
     </div>
   );
 }
