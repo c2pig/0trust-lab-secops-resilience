@@ -11,6 +11,7 @@ interface TurnstileApi {
       sitekey: string;
       action?: string;
       theme?: 'light' | 'dark' | 'auto';
+      size?: 'normal' | 'compact' | 'flexible';
       callback?: (token: string) => void;
       'expired-callback'?: () => void;
       'error-callback'?: () => void;
@@ -228,6 +229,7 @@ export function LabLeaseGuard({
         sitekey: resolvedSiteKey,
         action: `lease_${labSlug.replace(/-/g, '_')}`,
         theme: 'light',
+        size: 'flexible',
         callback: (token: string) => {
           setTurnstileToken(token);
           setErrorMsg(null);
@@ -595,7 +597,7 @@ export function LabLeaseGuard({
               Complete the Cloudflare Turnstile check to claim exclusive access to this lab for 5 minutes.
             </p>
 
-            <div ref={widgetContainerRef} />
+            <div ref={widgetContainerRef} style={{ width: '100%', minHeight: '65px' }} />
 
             {errorMsg && (
               <div
