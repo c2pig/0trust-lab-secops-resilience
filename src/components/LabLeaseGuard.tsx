@@ -51,6 +51,7 @@ export interface LabLeaseGuardProps {
   siteKey?: string;
   onLeaseEnded?: () => void;
   onOpenLabFlow?: () => void;
+  preLabBriefing?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -99,6 +100,7 @@ export function LabLeaseGuard({
   siteKey = DEFAULT_TURNSTILE_SITE_KEY,
   onLeaseEnded,
   onOpenLabFlow,
+  preLabBriefing,
   children
 }: LabLeaseGuardProps): React.ReactElement {
   const [status, setStatus] = useState<LeaseStatusPayload | null>(null);
@@ -514,9 +516,11 @@ export function LabLeaseGuard({
       style={{
         minHeight: '100vh',
         display: 'flex',
+        flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px',
+        gap: '18px',
         backgroundColor: 'var(--bg-canvas)',
         color: 'var(--text-primary)'
       }}
@@ -524,17 +528,27 @@ export function LabLeaseGuard({
       <div
         style={{
           width: '100%',
-          maxWidth: '460px',
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: 'var(--shadow-md)',
-          padding: '24px',
+          maxWidth: preLabBriefing ? '920px' : '460px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px'
+          alignItems: 'center',
+          gap: '18px'
         }}
       >
+        <div
+          style={{
+            width: '100%',
+            maxWidth: '460px',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-lg)',
+            boxShadow: 'var(--shadow-md)',
+            padding: '24px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '16px'
+          }}
+        >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <span
@@ -634,6 +648,8 @@ export function LabLeaseGuard({
             </button>
           </>
         )}
+        </div>
+        {preLabBriefing}
       </div>
     </div>
   );
