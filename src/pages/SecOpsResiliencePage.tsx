@@ -715,6 +715,30 @@ export function SecOpsResiliencePage({
     });
   }, [state.sessionId]);
 
+  const handleCisoDeny = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      cisoCosignRequested: false,
+      tier3BlockedWithoutCosign: false,
+      timeline: [
+        ...prev.timeline,
+        {
+          id: `tl_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          tPlusMs: prev.timeline.length * 45 + 60,
+          actor: 'Morgan Vance (CISO)',
+          action: 'Denied Fleet Halt Request',
+          outcome: 'BLOCKED',
+          detail: 'CISO denied global fleet halt; use surgical MCP freeze or IAM quarantine instead.'
+        }
+      ]
+    }));
+    setStatusBanner({
+      tone: 'warn',
+      text: 'Fleet halt request denied by CISO. Use surgical MCP freeze or IAM quarantine in SOC.'
+    });
+  }, []);
+
   const decodedProofSections: XRayDecodedProofSection[] = useMemo(() => {
     const sections: XRayDecodedProofSection[] = [
       {
@@ -1020,6 +1044,7 @@ export function SecOpsResiliencePage({
               timeline={state.timeline}
               busy={busy}
               onCisoCosign={handleCisoCosign}
+              onCisoDeny={handleCisoDeny}
               onSwitchToSoc={() => setActiveSeat('soc-commander')}
             />
           )}

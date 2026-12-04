@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Fingerprint, KeyRound, Lock } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Fingerprint, KeyRound, ShieldCheck, XCircle } from 'lucide-react';
 import { ContainmentTimelineEvent, KillSwitchTierId } from '../../contracts/secopsContract';
 
 export interface CisoDualCustodySeatProps {
@@ -12,6 +12,7 @@ export interface CisoDualCustodySeatProps {
   timeline: ContainmentTimelineEvent[];
   busy: boolean;
   onCisoCosign: () => Promise<void> | void;
+  onCisoDeny?: () => void;
   onSwitchToSoc: () => void;
 }
 
@@ -19,21 +20,15 @@ export function CisoDualCustodySeat({
   cisoCosignVerified,
   cisoCosignRequested,
   fido2AssertionId,
-  enforceHashPinning,
   activeKillSwitchTier,
   containmentClockMs,
   timeline,
   busy,
   onCisoCosign,
+  onCisoDeny,
   onSwitchToSoc
 }: CisoDualCustodySeatProps): React.ReactElement {
   const [signing, setSigning] = useState(false);
-
-  const statusPill = cisoCosignVerified
-    ? { label: 'FIDO2 Co-Signed', bg: '#064e3b', fg: '#6ee7b7', border: '#047857' }
-    : cisoCosignRequested
-      ? { label: 'Co-Sign Requested', bg: '#451a03', fg: '#fcd34d', border: '#92400e' }
-      : { label: 'Dual-Custody Standby', bg: '#1e293b', fg: '#cbd5e1', border: '#334155' };
 
   const handleSignClick = async () => {
     setSigning(true);
@@ -44,9 +39,11 @@ export function CisoDualCustodySeat({
     }
   };
 
+  const pendingCount = cisoCosignRequested && !cisoCosignVerified ? 1 : 0;
+
   return (
     <section
-      aria-label="CISO Break-Glass Vault"
+      aria-label="Break-Glass Approvals"
       style={{
         backgroundColor: 'var(--bg-surface)',
         border: '1px solid var(--border-subtle)',
@@ -82,7 +79,7 @@ export function CisoDualCustodySeat({
           >
             <KeyRound size={15} />
           </span>
-          <span style={{ fontSize: '15px', fontWeight: 700 }}>CISO Break-Glass Approval Vault</span>
+          <span style={{ fontSize: '15px', fontWeight: 700 }}>Break-Glass Approvals</span>
           <span
             className="mono"
             style={{
@@ -92,7 +89,7 @@ export function CisoDualCustodySeat({
               paddingLeft: '10px'
             }}
           >
-            2-of-2 WebCrypto ECDSA / FIDO2
+            prod-us-central1 · erp-agents
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -100,62 +97,203 @@ export function CisoDualCustodySeat({
         </div>
       </div>
 
-      {/* 2-Pane CISO Workspace: Escalation Context -> Hardware FIDO2 Vault */}
-      <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <div className="secops-2pane">
-          {/* Pane 1: Escalation Context & Audit Log */}
-          <div className="secops-pane">
-            <div className="secops-pane-header">
-              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Escalation Context &amp; Evidence</span>
-              <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Quorum: 2-of-2</span>
-            </div>
-            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
+      {/* Main Workspace */}
+      <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        {/* Pending Approval Requests (#tour-ciso-cosign) */}
+        <div id="tour-ciso-cosign" className="secops-pane">
+          <div className="secops-pane-header">
+            <span style={{ fontSize: '12.5px', fontWeight: 700 }}>
+              Pending Approval Requests ({pendingCount})
+            </span>
+            <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              FIDO2 / ECDSA P-256
+            </span>
+          </div>
+
+          <div style={{ padding: '14px' }}>
+            {cisoCosignVerified ? (
               <div
                 style={{
-                  padding: '12px',
+                  padding: '12px 14px',
                   borderRadius: 'var(--radius-sm)',
-                  border: `1px solid ${cisoCosignRequested && !cisoCosignVerified ? 'var(--accent-amber-border)' : 'var(--border-subtle)'}`,
-                  backgroundColor: cisoCosignRequested && !cisoCosignVerified ? 'var(--accent-amber-dim)' : 'var(--bg-surface)',
-                  fontSize: '12.5px',
-                  color: 'var(--text-secondary)'
+                  border: '1px solid var(--accent-emerald-border)',
+                  backgroundColor: 'var(--accent-emerald-dim)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '12px'
                 }}
               >
-                {cisoCosignRequested && !cisoCosignVerified
-                  ? 'Nadia Morales (SOC Lead) requested Tier-3 Global Fleet Circuit Breaker. Verify the audit timeline below and sign the WebCrypto ECDSA P-256 hardware-key challenge to unlock 2-of-2 execution.'
-                  : 'Tier 3 fails closed (403 DUAL_CUSTODY_REQUIRED) until Morgan Vance signs the cryptographic challenge, preventing unilateral fleet-wide outages.'}
-              </div>
-
-              <div>
-                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                  Executive Containment &amp; Attestation Audit Log
-                </div>
-                {timeline.length === 0 ? (
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    No audit events recorded yet. Ship a release in Kieran’s console or trigger a canary detection in Nadia’s SOC console.
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <CheckCircle2 size={18} style={{ color: 'var(--accent-emerald-ink)', flexShrink: 0 }} />
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent-emerald-ink)' }}>
+                      {activeKillSwitchTier === 'TIER_3_GLOBAL_BREAKER'
+                        ? `Production Agent Fleet Halted (${containmentClockMs ?? 0}ms)`
+                        : 'Approved: Halt Production Agent Fleet'}
+                    </div>
+                    <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                      Security key assertion: {fido2AssertionId}
+                    </div>
                   </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {timeline.slice(-5).reverse().map((evt) => (
-                      <div
-                        key={evt.id}
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          backgroundColor: 'var(--bg-surface)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          flexWrap: 'wrap',
-                          gap: '8px',
-                          fontSize: '12px'
-                        }}
-                      >
-                        <div>
-                          <span className="mono" style={{ fontWeight: 700 }}>T+{evt.tPlusMs}ms</span> ·{' '}
-                          <strong>{evt.actor}</strong> — {evt.action}
-                          <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>{evt.detail}</div>
-                        </div>
+                </div>
+                {activeKillSwitchTier !== 'TIER_3_GLOBAL_BREAKER' && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-emerald"
+                    onClick={onSwitchToSoc}
+                  >
+                    <ArrowLeft size={13} />
+                    <span>Return to Nadia to Halt Fleet</span>
+                  </button>
+                )}
+              </div>
+            ) : cisoCosignRequested ? (
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--accent-amber-border)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Halt Production Agent Fleet
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                      Requested by <strong>Nadia Morales (SOC Lead)</strong> · Requires CISO hardware-key approval
+                    </div>
+                  </div>
+                  <span className="badge badge-amber mono">Approval required</span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)',
+                    fontSize: '12px'
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>TARGET CLUSTER</div>
+                    <div className="mono" style={{ fontWeight: 600, marginTop: '2px' }}>prod-us-central1 (erp-agents)</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>BLAST RADIUS</div>
+                    <div style={{ fontWeight: 600, marginTop: '2px' }}>3 active agent workloads</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>POLICY GATE</div>
+                    <div className="mono" style={{ fontWeight: 600, marginTop: '2px' }}>403 · 2-of-2 Sign-Off</div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  <button
+                    type="button"
+                    disabled={busy || signing}
+                    className="btn btn-primary"
+                    onClick={() => void handleSignClick()}
+                  >
+                    <Fingerprint size={14} />
+                    <span>{signing ? 'Verifying Security Key…' : 'Approve with Security Key'}</span>
+                  </button>
+                  {onCisoDeny && (
+                    <button
+                      type="button"
+                      disabled={busy || signing}
+                      className="btn"
+                      onClick={onCisoDeny}
+                    >
+                      <XCircle size={14} />
+                      <span>Deny</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '20px 14px',
+                  textAlign: 'center',
+                  color: 'var(--text-muted)',
+                  fontSize: '12.5px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <ShieldCheck size={20} style={{ color: 'var(--text-muted)' }} />
+                <div style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>No pending approval requests</div>
+                <div>
+                  High-impact containment escalations from SOC requiring CISO sign-off will appear here automatically.
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Approval & Audit History Table */}
+        <div className="secops-pane">
+          <div className="secops-pane-header">
+            <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Audit History</span>
+            <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              {timeline.length} events
+            </span>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            {timeline.length === 0 ? (
+              <div style={{ padding: '14px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                No audit events recorded yet.
+              </div>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                <thead>
+                  <tr
+                    className="mono"
+                    style={{
+                      fontSize: '11px',
+                      color: 'var(--text-muted)',
+                      borderBottom: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-canvas)'
+                    }}
+                  >
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>OFFSET</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>ACTOR</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>EVENT</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>DETAIL</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>OUTCOME</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {timeline.slice(-8).reverse().map((evt) => (
+                    <tr key={evt.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                      <td className="mono" style={{ padding: '9px 12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        T+{evt.tPlusMs}ms
+                      </td>
+                      <td style={{ padding: '9px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {evt.actor}
+                      </td>
+                      <td className="mono" style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                        {evt.action}
+                      </td>
+                      <td style={{ padding: '9px 12px', color: 'var(--text-secondary)' }}>
+                        {evt.detail}
+                      </td>
+                      <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
                         <span
                           className={`badge ${
                             evt.outcome === 'DETECTED'
@@ -167,104 +305,16 @@ export function CisoDualCustodySeat({
                         >
                           {evt.outcome}
                         </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Pane 2: Hardware FIDO2 Signing Vault (#tour-ciso-cosign) */}
-          <div id="tour-ciso-cosign" className="secops-pane">
-            <div className="secops-pane-header">
-              <span style={{ fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <Fingerprint size={15} />
-                <span>Hardware FIDO2 Co-Sign</span>
-              </span>
-              <span className={`badge mono ${cisoCosignVerified ? 'badge-emerald' : 'badge-amber'}`}>
-                {cisoCosignVerified ? 'FIDO2 SIGNED' : cisoCosignRequested ? 'PENDING CO-SIGN' : 'STANDBY'}
-              </span>
-            </div>
-
-            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
-              <div
-                className="mono"
-                style={{
-                  backgroundColor: '#0f172a',
-                  color: '#e2e8f0',
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '11.5px',
-                  lineHeight: 1.7
-                }}
-              >
-                <div>
-                  <span style={{ color: '#94a3b8' }}>ALGORITHM:</span> ECDSA P-256 (WebCrypto)
-                </div>
-                <div>
-                  <span style={{ color: '#94a3b8' }}>TARGET:</span> Tier 3 Global Fleet Breaker
-                </div>
-                <div>
-                  <span style={{ color: '#94a3b8' }}>ASSERTION:</span>{' '}
-                  <span style={{ color: cisoCosignVerified ? '#6ee7b7' : '#fcd34d' }}>
-                    {fido2AssertionId ?? 'Pending hardware signature'}
-                  </span>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <button
-                  type="button"
-                  disabled={busy || signing || cisoCosignVerified}
-                  className="btn btn-primary"
-                  style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={() => void handleSignClick()}
-                >
-                  {cisoCosignVerified ? <CheckCircle2 size={14} /> : <Lock size={14} />}
-                  <span>
-                    {signing
-                      ? 'Signing ECDSA P-256 Challenge…'
-                      : cisoCosignVerified
-                        ? `Co-Signed (${fido2AssertionId})`
-                        : 'Approve with Hardware Key (ECDSA P-256)'}
-                  </span>
-                </button>
-
-                {cisoCosignVerified && (
-                  <button
-                    type="button"
-                    className="btn btn-emerald"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={onSwitchToSoc}
-                  >
-                    <ArrowLeft size={14} />
-                    <span>Return to Nadia to Halt Fleet</span>
-                  </button>
-                )}
-              </div>
-
-              <div
-                className="mono"
-                style={{
-                  marginTop: 'auto',
-                  paddingTop: '10px',
-                  borderTop: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: '11.5px',
-                  color: 'var(--text-muted)'
-                }}
-              >
-                <span>Tier 3 Circuit Breaker:</span>
-                <strong style={{ color: cisoCosignVerified ? 'var(--accent-emerald-ink)' : 'var(--accent-amber-ink)' }}>
-                  {cisoCosignVerified ? 'UNLOCKED (2-of-2)' : 'LOCKED (403)'}
-                </strong>
-              </div>
-            </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       </div>
     </section>
   );
 }
+
