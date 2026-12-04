@@ -7,6 +7,7 @@ import {
   Radio,
   ShieldAlert,
   ShieldCheck,
+  X,
   Zap
 } from 'lucide-react';
 import {
@@ -73,6 +74,17 @@ export function SocKillSwitchSeat({
   const [filter, setFilter] = useState<SignalFilter>('ALL');
   const [selectedId, setSelectedId] = useState<string>('SIG-BASE');
   const [decisions, setDecisions] = useState<Record<string, AnalystDecision>>({});
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [drawerTab, setDrawerTab] = useState<'analyze' | 'act'>('analyze');
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
 
   const signals: SocDetectionSignal[] = useMemo(() => {
     const workloadTag = deployedBuild?.tag ?? 'v2.4.0';
@@ -413,357 +425,693 @@ export function SocKillSwitchSeat({
           </span>
         </div>
 
-        {/* 3-Pane SOC Triage & Containment Console */}
-        <div className="secops-3pane">
-          {/* PANE 1: FILTERABLE DETECTION QUEUE */}
-          <div className="secops-pane">
-            <div className="secops-pane-header">
-              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Detections</span>
-              <div style={{ display: 'flex', gap: '4px' }}>
-                {(['ALL', 'OPEN', 'CRITICAL'] as const).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setFilter(f)}
-                    className="btn btn-sm mono"
-                    style={{
-                      padding: '2px 7px',
-                      fontSize: '11px',
-                      backgroundColor: filter === f ? 'var(--accent-primary-dim)' : 'var(--bg-surface)',
-                      borderColor: filter === f ? 'var(--accent-primary-border)' : 'var(--border-subtle)',
-                      color: filter === f ? 'var(--accent-primary-ink)' : 'var(--text-secondary)'
-                    }}
-                  >
-                    {f === 'ALL' ? 'All' : f === 'OPEN' ? 'Open' : 'Crit'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
-              {visibleSignals.length === 0 ? (
-                <div style={{ padding: '12px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                  No detections match this filter.
-                </div>
-              ) : (
-                visibleSignals.map((sig) => {
-                  const st = getEffectiveStatus(sig);
-                  const isSelected = selectedSignal?.id === sig.id;
-                  return (
-                    <button
-                      key={sig.id}
-                      type="button"
-                      onClick={() => setSelectedId(sig.id)}
-                      className={`secops-signal-btn ${isSelected ? 'is-selected' : ''}`}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                        <span
-                          className={`badge mono ${
-                            sig.severity === 'CRITICAL'
-                              ? 'badge-crimson'
-                              : sig.severity === 'HIGH'
-                                ? 'badge-amber'
-                                : ''
-                          }`}
-                        >
-                          {sig.rule}
-                        </span>
-                        <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          {sig.timeLabel}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        {sig.title}
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px' }}>
-                        <span className="mono" style={{ color: 'var(--text-muted)' }}>{sig.id}</span>
-                        <span
-                          className="mono"
-                          style={{
-                            fontWeight: 700,
-                            color:
-                              st === 'CONTAINED'
-                                ? 'var(--accent-emerald-ink)'
-                                : st === 'TRUE_POSITIVE'
-                                  ? 'var(--accent-crimson-ink)'
-                                  : st === 'FALSE_POSITIVE'
-                                    ? 'var(--text-muted)'
-                                    : 'var(--accent-amber-ink)'
-                          }}
-                        >
-                          {st === 'TRUE_POSITIVE' ? 'CONFIRMED TP' : st === 'FALSE_POSITIVE' ? 'BENIGN' : st}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* PANE 2: FORENSICS, PROVENANCE CORRELATION & ANALYST TRIAGE */}
-          <div className="secops-pane">
-            <div className="secops-pane-header">
-              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>
-                Forensics &amp; Provenance Correlation
+        {/* Progressive Stage Indicator: [1. Signals] -> [2. Analyze] -> [3. Act] */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gap: '8px'
+          }}
+        >
+          <div
+            style={{
+              padding: '8px 12px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--accent-primary-border)',
+              backgroundColor: 'var(--bg-canvas)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span
+                className="mono"
+                style={{
+                  width: '20px',
+                  height: '20px',
+                  borderRadius: '999px',
+                  backgroundColor: 'var(--accent-primary-ink)',
+                  color: '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                1
               </span>
-              {selectedSignal && (
-                <span
-                  className={`badge mono ${
-                    selectedStatus === 'CONTAINED'
-                      ? 'badge-emerald'
-                      : selectedStatus === 'TRUE_POSITIVE'
-                        ? 'badge-crimson'
-                        : selectedStatus === 'FALSE_POSITIVE'
-                          ? ''
-                          : 'badge-amber'
-                  }`}
-                >
-                  {selectedStatus === 'TRUE_POSITIVE'
-                    ? 'CONFIRMED TP'
-                    : selectedStatus === 'FALSE_POSITIVE'
-                      ? 'BENIGN'
-                      : selectedStatus}
-                </span>
-              )}
-            </div>
-
-            {selectedSignal && (
-              <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px', flex: 1 }}>
-                <div>
-                  <div className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                    {selectedSignal.id} · {selectedSignal.rule}
-                  </div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, marginTop: '2px' }}>
-                    {selectedSignal.title}
-                  </div>
-                </div>
-
-                {/* Dark Terminal Forensic Block (Matches Existing Lab Code Block Tone) */}
-                <div
-                  className="mono"
-                  style={{
-                    backgroundColor: '#0f172a',
-                    color: '#e2e8f0',
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: '11.5px',
-                    lineHeight: 1.6
-                  }}
-                >
-                  <div style={{ color: '#94a3b8' }}>WORKLOAD: {selectedSignal.workload} ({selectedSignal.serviceAccount})</div>
-                  <div>
-                    EVENT:{' '}
-                    <span style={{ color: selectedSignal.severity === 'INFO' ? '#6ee7b7' : '#fca5a5' }}>
-                      {selectedSignal.mcpCall}
-                    </span>
-                  </div>
-                  <div>
-                    PROVENANCE:{' '}
-                    <span style={{ color: isUnverifiedBuild ? '#fcd34d' : '#93c5fd' }}>
-                      {selectedSignal.provenanceRef}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Provenance Correlation Callout */}
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: `1px solid ${isUnverifiedBuild ? 'var(--accent-amber-border)' : 'var(--border-subtle)'}`,
-                    backgroundColor: isUnverifiedBuild ? 'var(--accent-amber-dim)' : 'var(--bg-surface)',
-                    fontSize: '12.5px'
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: isUnverifiedBuild ? 'var(--accent-amber-ink)' : 'var(--accent-primary-ink)', marginBottom: '2px' }}>
-                    {isUnverifiedBuild
-                      ? 'High-Confidence Supply-Chain + Runtime Correlation'
-                      : selectedSignal.severity === 'INFO'
-                        ? 'Verified Workload Baseline'
-                        : 'Attested Workload — External Prompt Injection Pattern'}
-                  </div>
-                  <div style={{ color: 'var(--text-secondary)' }}>{selectedSignal.evidence}</div>
-                </div>
-
-                {/* Analyst Triage Decision */}
-                <div style={{ marginTop: 'auto', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                    Analyst Triage Decision
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    <button
-                      type="button"
-                      disabled={isContained}
-                      className="btn btn-sm btn-danger-soft"
-                      onClick={() =>
-                        setDecisions((prev) => ({ ...prev, [selectedSignal.id]: 'TRUE_POSITIVE' }))
-                      }
-                    >
-                      <AlertTriangle size={13} />
-                      <span>Confirm True Positive</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isContained}
-                      className="btn btn-sm"
-                      onClick={() =>
-                        setDecisions((prev) => ({ ...prev, [selectedSignal.id]: 'FALSE_POSITIVE' }))
-                      }
-                    >
-                      <CheckCircle2 size={13} />
-                      <span>Mark Benign / Noise</span>
-                    </button>
-                  </div>
-                </div>
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 700 }}>Signals</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Click any row to inspect</div>
               </div>
-            )}
+            </div>
+            <span className="badge mono badge-blue">LIVE</span>
           </div>
 
-          {/* PANE 3: BLAST-RADIUS CONTAINMENT (#tour-soc-switchboard) */}
-          <div id="tour-soc-switchboard" className="secops-pane">
-            <div className="secops-pane-header">
-              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Blast-Radius Containment</span>
-              {isContained && (
+          <div
+            style={{
+              padding: '8px 12px',
+              borderRadius: 'var(--radius-sm)',
+              border: `1px solid ${drawerOpen ? 'var(--accent-primary-border)' : 'var(--border-subtle)'}`,
+              backgroundColor: 'var(--bg-canvas)',
+              opacity: drawerOpen ? 1 : 0.72,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span
+                className="mono"
+                style={{
+                  width: '20px',
+                  height: '20px',
+                  borderRadius: '999px',
+                  backgroundColor: drawerOpen ? 'var(--accent-primary-ink)' : 'var(--border-strong)',
+                  color: '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                2
+              </span>
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 700 }}>Analyze</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Telemetry sidebar</div>
+              </div>
+            </div>
+            <span className={`badge mono ${drawerOpen ? 'badge-blue' : ''}`}>
+              {drawerOpen ? 'OPEN' : 'STANDBY'}
+            </span>
+          </div>
+
+          <div
+            style={{
+              padding: '8px 12px',
+              borderRadius: 'var(--radius-sm)',
+              border: `1px solid ${
+                isContained
+                  ? 'var(--accent-emerald-border)'
+                  : canExecuteContainment
+                    ? 'var(--accent-amber-border)'
+                    : 'var(--border-subtle)'
+              }`,
+              backgroundColor: 'var(--bg-canvas)',
+              opacity: canExecuteContainment || isContained ? 1 : 0.72,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span
+                className="mono"
+                style={{
+                  width: '20px',
+                  height: '20px',
+                  borderRadius: '999px',
+                  backgroundColor: isContained
+                    ? 'var(--accent-emerald-ink)'
+                    : canExecuteContainment
+                      ? 'var(--accent-crimson-ink)'
+                      : 'var(--border-strong)',
+                  color: '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                3
+              </span>
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 700 }}>Act</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Blast-radius containment</div>
+              </div>
+            </div>
+            <span
+              className={`badge mono ${
+                isContained ? 'badge-emerald' : canExecuteContainment ? 'badge-crimson' : ''
+              }`}
+            >
+              {isContained ? 'CONTAINED' : canExecuteContainment ? 'ARMED' : 'LOCKED'}
+            </span>
+          </div>
+        </div>
+
+        {/* STAGE 1: FULL-WIDTH DATADOG-STYLE SIGNALS TABLE */}
+        <div className="secops-pane" style={{ width: '100%' }}>
+          <div className="secops-pane-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Runtime Signals</span>
+              <span className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                ({visibleSignals.length})
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              {(['ALL', 'OPEN', 'CRITICAL'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFilter(f)}
+                  className="btn btn-sm mono"
+                  style={{
+                    padding: '2px 8px',
+                    fontSize: '11px',
+                    backgroundColor: filter === f ? 'var(--accent-primary-dim)' : 'var(--bg-surface)',
+                    borderColor: filter === f ? 'var(--accent-primary-border)' : 'var(--border-subtle)',
+                    color: filter === f ? 'var(--accent-primary-ink)' : 'var(--text-secondary)'
+                  }}
+                >
+                  {f === 'ALL' ? 'All' : f === 'OPEN' ? 'Open' : 'Crit'}
+                </button>
+              ))}
+              {(canExecuteContainment || isContained || tier3BlockedWithoutCosign) && (
                 <button
                   type="button"
-                  disabled={busy}
-                  className="btn btn-sm"
-                  onClick={() => onTriggerKillSwitch('RESET')}
+                  onClick={() => {
+                    setDrawerTab('act');
+                    setDrawerOpen(true);
+                  }}
+                  className="btn btn-sm btn-dark"
+                  style={{ marginLeft: '4px' }}
                 >
-                  Clear Containment
+                  <Zap size={12} />
+                  <span>Containment ({isContained ? activeKillSwitchTier : 'Armed'})</span>
                 </button>
               )}
             </div>
+          </div>
 
-            <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
-              <div
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--accent-primary-border)',
-                  backgroundColor: 'var(--accent-primary-dim)',
-                  color: 'var(--accent-primary-ink)',
-                  fontSize: '12px'
-                }}
-              >
-                <strong>Recommended:</strong> {recommendedTierText}
+          <div style={{ overflowX: 'auto' }}>
+            {visibleSignals.length === 0 ? (
+              <div style={{ padding: '16px', fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                No detections match this filter.
               </div>
-
-              <button
-                type="button"
-                disabled={busy || !canExecuteContainment}
-                className="secops-tier-btn"
-                onClick={() => onTriggerKillSwitch('TIER_1_MCP_FREEZE')}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Tier 1 · Surgical MCP Tool Freeze</span>
-                  <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>38ms · Firestore</span>
-                </div>
-                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                  Blocks export/refund tools; read-only order status stays online.
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || !canExecuteContainment}
-                className="secops-tier-btn"
-                onClick={() => onTriggerKillSwitch('TIER_2_IAM_DENY')}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Tier 2 · Identity Quarantine (IAM Deny *)</span>
-                  <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>112ms · IAM</span>
-                </div>
-                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                  Attaches Deny * to agent SA &amp; revokes delegated OBO tokens.
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || !canExecuteContainment}
-                className="secops-tier-btn"
+            ) : (
+              <table
                 style={{
-                  borderColor: 'var(--accent-primary-border)',
-                  backgroundColor: 'var(--accent-primary-dim)'
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  fontSize: '12px',
+                  textAlign: 'left'
                 }}
-                onClick={() => onTriggerKillSwitch('TIER_3_GLOBAL_BREAKER')}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--accent-primary-ink)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                    <Zap size={13} />
-                    Tier 3 · Global Fleet Breaker (2-of-2)
-                  </span>
-                  <span className={`badge mono ${cisoCosignVerified ? 'badge-emerald' : 'badge-amber'}`}>
-                    {cisoCosignVerified ? 'UNLOCKED' : 'LOCKED'}
-                  </span>
-                </div>
-                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                  Halts all production agent pods. Requires CISO FIDO2 co-sign.
-                </span>
-              </button>
-
-              {tier3BlockedWithoutCosign && !cisoCosignVerified && (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    backgroundColor: 'var(--accent-amber-dim)',
-                    border: '1px solid var(--accent-amber-border)',
-                    color: 'var(--accent-amber-ink)',
-                    fontSize: '12px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px'
-                  }}
-                >
-                  <div>
-                    <strong>403 DUAL_CUSTODY_REQUIRED:</strong> Break-Glass dispatched to Morgan Vance (CISO) for FIDO2 co-sign.
-                  </div>
-                  <div>
-                    <button type="button" onClick={onSwitchToCiso} className="btn btn-sm btn-dark">
-                      <span>Open CISO Vault (Morgan)</span>
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Response Audit Log */}
-              <div style={{ marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <Activity size={12} />
-                  <span>Response Audit Log</span>
-                </div>
-                {timeline.length === 0 ? (
-                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                    No containment actions executed yet.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {timeline.slice(-4).reverse().map((evt) => (
-                      <div
-                        key={evt.id}
-                        className="mono"
+                <thead>
+                  <tr
+                    className="mono"
+                    style={{
+                      fontSize: '11px',
+                      color: 'var(--text-muted)',
+                      borderBottom: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-canvas)'
+                    }}
+                  >
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>TIME</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>SEV</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>RULE</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>SIGNAL</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>WORKLOAD</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>EVENT / MCP CALL</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>STATUS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleSignals.map((sig) => {
+                    const st = getEffectiveStatus(sig);
+                    const isSelected = drawerOpen && selectedSignal?.id === sig.id;
+                    return (
+                      <tr
+                        key={sig.id}
+                        onClick={() => {
+                          setSelectedId(sig.id);
+                          setDrawerTab(st === 'TRUE_POSITIVE' || st === 'CONTAINED' ? 'act' : 'analyze');
+                          setDrawerOpen(true);
+                        }}
                         style={{
-                          fontSize: '11px',
-                          padding: '6px 8px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-secondary)'
+                          cursor: 'pointer',
+                          borderBottom: '1px solid var(--border-subtle)',
+                          backgroundColor: isSelected ? 'var(--accent-primary-dim)' : 'transparent',
+                          transition: 'background-color 120ms ease'
                         }}
                       >
-                        <strong style={{ color: 'var(--text-primary)' }}>T+{evt.tPlusMs}ms</strong> · {evt.action}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+                        <td className="mono" style={{ padding: '10px 12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                          {sig.timeLabel}
+                        </td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                          <span
+                            className={`badge mono ${
+                              sig.severity === 'CRITICAL'
+                                ? 'badge-crimson'
+                                : sig.severity === 'HIGH'
+                                  ? 'badge-amber'
+                                  : ''
+                            }`}
+                          >
+                            {sig.severity === 'CRITICAL' ? 'CRIT' : sig.severity}
+                          </span>
+                        </td>
+                        <td className="mono" style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                          {sig.rule}
+                        </td>
+                        <td style={{ padding: '10px 12px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          {sig.title}
+                        </td>
+                        <td className="mono" style={{ padding: '10px 12px', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                          {sig.workload}
+                        </td>
+                        <td
+                          className="mono"
+                          style={{
+                            padding: '10px 12px',
+                            color: sig.severity === 'INFO' ? 'var(--text-secondary)' : 'var(--accent-crimson-ink)',
+                            maxWidth: '280px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {sig.mcpCall}
+                        </td>
+                        <td className="mono" style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{
+                              color:
+                                st === 'CONTAINED'
+                                  ? 'var(--accent-emerald-ink)'
+                                  : st === 'TRUE_POSITIVE'
+                                    ? 'var(--accent-crimson-ink)'
+                                    : st === 'FALSE_POSITIVE'
+                                      ? 'var(--text-muted)'
+                                      : 'var(--accent-amber-ink)'
+                            }}
+                          >
+                            {st === 'TRUE_POSITIVE' ? 'CONFIRMED TP' : st === 'FALSE_POSITIVE' ? 'BENIGN' : st}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       </div>
+
+      {/* DATADOG-STYLE SLIDE-OVER SIDEBAR: [2. ANALYZE] -> [3. ACT] */}
+      {drawerOpen && selectedSignal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Telemetry Inspection Sidebar"
+          onClick={() => setDrawerOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 55,
+            backgroundColor: 'rgba(15, 23, 42, 0.38)',
+            display: 'flex',
+            justifyContent: 'flex-end'
+          }}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(520px, 100vw)',
+              height: '100%',
+              backgroundColor: 'var(--bg-surface)',
+              borderLeft: '1px solid var(--border-subtle)',
+              boxShadow: '-8px 0 32px rgba(15, 23, 42, 0.18)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden'
+            }}
+          >
+            {/* Sidebar Header */}
+            <div
+              style={{
+                padding: '14px 16px',
+                borderBottom: '1px solid var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '10px'
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span
+                    className={`badge mono ${
+                      selectedSignal.severity === 'CRITICAL'
+                        ? 'badge-crimson'
+                        : selectedSignal.severity === 'HIGH'
+                          ? 'badge-amber'
+                          : ''
+                    }`}
+                  >
+                    {selectedSignal.severity === 'CRITICAL' ? 'CRIT' : selectedSignal.severity}
+                  </span>
+                  <span className="mono" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    {selectedSignal.rule}
+                  </span>
+                  <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    · {selectedSignal.id}
+                  </span>
+                </div>
+                <div style={{ fontSize: '14px', fontWeight: 700, marginTop: '4px', color: 'var(--text-primary)' }}>
+                  {selectedSignal.title}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="btn btn-sm"
+                aria-label="Close telemetry sidebar"
+                style={{ padding: '4px 8px', flexShrink: 0 }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            {/* Progressive Sidebar Tabs */}
+            <div
+              style={{
+                display: 'flex',
+                gap: '16px',
+                padding: '0 16px',
+                borderBottom: '1px solid var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)'
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDrawerTab('analyze')}
+                style={{
+                  padding: '10px 2px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  border: 'none',
+                  borderBottom: drawerTab === 'analyze' ? '2px solid var(--accent-primary-ink)' : '2px solid transparent',
+                  backgroundColor: 'transparent',
+                  color: drawerTab === 'analyze' ? 'var(--accent-primary-ink)' : 'var(--text-muted)',
+                  cursor: 'pointer'
+                }}
+              >
+                2. Analyze Telemetry
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab('act')}
+                style={{
+                  padding: '10px 2px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  border: 'none',
+                  borderBottom: drawerTab === 'act' ? '2px solid var(--accent-primary-ink)' : '2px solid transparent',
+                  backgroundColor: 'transparent',
+                  color: drawerTab === 'act' ? 'var(--accent-primary-ink)' : 'var(--text-muted)',
+                  cursor: 'pointer'
+                }}
+              >
+                3. Act (Containment)
+              </button>
+            </div>
+
+            {/* Sidebar Body */}
+            <div style={{ padding: '16px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {drawerTab === 'analyze' ? (
+                <>
+                  {/* Dark Terminal Forensic Block */}
+                  <div
+                    className="mono"
+                    style={{
+                      backgroundColor: '#0f172a',
+                      color: '#e2e8f0',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      fontSize: '11.5px',
+                      lineHeight: 1.65
+                    }}
+                  >
+                    <div style={{ color: '#94a3b8' }}>WORKLOAD: {selectedSignal.workload} ({selectedSignal.serviceAccount})</div>
+                    <div>
+                      EVENT:{' '}
+                      <span style={{ color: selectedSignal.severity === 'INFO' ? '#6ee7b7' : '#fca5a5' }}>
+                        {selectedSignal.mcpCall}
+                      </span>
+                    </div>
+                    <div>
+                      PROVENANCE:{' '}
+                      <span style={{ color: isUnverifiedBuild ? '#fcd34d' : '#93c5fd' }}>
+                        {selectedSignal.provenanceRef}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Provenance Correlation Callout */}
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: `1px solid ${isUnverifiedBuild ? 'var(--accent-amber-border)' : 'var(--border-subtle)'}`,
+                      backgroundColor: isUnverifiedBuild ? 'var(--accent-amber-dim)' : 'var(--bg-canvas)',
+                      fontSize: '12.5px'
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        color: isUnverifiedBuild ? 'var(--accent-amber-ink)' : 'var(--accent-primary-ink)',
+                        marginBottom: '4px'
+                      }}
+                    >
+                      {isUnverifiedBuild
+                        ? 'High-Confidence Supply-Chain + Runtime Correlation'
+                        : selectedSignal.severity === 'INFO'
+                          ? 'Verified Workload Baseline'
+                          : 'Attested Workload — External Prompt Injection Pattern'}
+                    </div>
+                    <div style={{ color: 'var(--text-secondary)' }}>{selectedSignal.evidence}</div>
+                  </div>
+
+                  {/* Analyst Triage Decision */}
+                  <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        color: 'var(--text-muted)',
+                        marginBottom: '8px'
+                      }}
+                    >
+                      Analyst Triage Decision
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      <button
+                        type="button"
+                        disabled={isContained}
+                        className="btn btn-sm btn-danger-soft"
+                        onClick={() => {
+                          setDecisions((prev) => ({ ...prev, [selectedSignal.id]: 'TRUE_POSITIVE' }));
+                          setDrawerTab('act');
+                        }}
+                      >
+                        <AlertTriangle size={13} />
+                        <span>Confirm True Positive → Act</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isContained}
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setDecisions((prev) => ({ ...prev, [selectedSignal.id]: 'FALSE_POSITIVE' }));
+                          setDrawerOpen(false);
+                        }}
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>Mark Benign / Noise</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div id="tour-soc-switchboard" style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Blast-Radius Containment</span>
+                    {isContained && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="btn btn-sm"
+                        onClick={() => onTriggerKillSwitch('RESET')}
+                      >
+                        Clear Containment
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--accent-primary-border)',
+                      backgroundColor: 'var(--accent-primary-dim)',
+                      color: 'var(--accent-primary-ink)',
+                      fontSize: '12px'
+                    }}
+                  >
+                    <strong>Recommended:</strong> {recommendedTierText}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy || !canExecuteContainment}
+                    className="secops-tier-btn"
+                    onClick={() => onTriggerKillSwitch('TIER_1_MCP_FREEZE')}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Tier 1 · Surgical MCP Tool Freeze</span>
+                      <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>38ms · Firestore</span>
+                    </div>
+                    <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                      Blocks export/refund tools; read-only order status stays online.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy || !canExecuteContainment}
+                    className="secops-tier-btn"
+                    onClick={() => onTriggerKillSwitch('TIER_2_IAM_DENY')}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Tier 2 · Identity Quarantine (IAM Deny *)</span>
+                      <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>112ms · IAM</span>
+                    </div>
+                    <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                      Attaches Deny * to agent SA &amp; revokes delegated OBO tokens.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy || !canExecuteContainment}
+                    className="secops-tier-btn"
+                    style={{
+                      borderColor: 'var(--accent-primary-border)',
+                      backgroundColor: 'var(--accent-primary-dim)'
+                    }}
+                    onClick={() => onTriggerKillSwitch('TIER_3_GLOBAL_BREAKER')}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span
+                        style={{
+                          fontSize: '12.5px',
+                          fontWeight: 700,
+                          color: 'var(--accent-primary-ink)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px'
+                        }}
+                      >
+                        <Zap size={13} />
+                        Tier 3 · Global Fleet Breaker (2-of-2)
+                      </span>
+                      <span className={`badge mono ${cisoCosignVerified ? 'badge-emerald' : 'badge-amber'}`}>
+                        {cisoCosignVerified ? 'UNLOCKED' : 'LOCKED'}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                      Halts all production agent pods. Requires CISO FIDO2 co-sign.
+                    </span>
+                  </button>
+
+                  {tier3BlockedWithoutCosign && !cisoCosignVerified && (
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: 'var(--accent-amber-dim)',
+                        border: '1px solid var(--accent-amber-border)',
+                        color: 'var(--accent-amber-ink)',
+                        fontSize: '12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px'
+                      }}
+                    >
+                      <div>
+                        <strong>403 DUAL_CUSTODY_REQUIRED:</strong> Break-Glass dispatched to Morgan Vance (CISO) for FIDO2 co-sign.
+                      </div>
+                      <div>
+                        <button type="button" onClick={onSwitchToCiso} className="btn btn-sm btn-dark">
+                          <span>Open CISO Vault (Morgan)</span>
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Response Audit Log */}
+                  <div style={{ marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        color: 'var(--text-muted)',
+                        marginBottom: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <Activity size={12} />
+                      <span>Response Audit Log</span>
+                    </div>
+                    {timeline.length === 0 ? (
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                        No containment actions executed yet.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        {timeline.slice(-4).reverse().map((evt) => (
+                          <div
+                            key={evt.id}
+                            className="mono"
+                            style={{
+                              fontSize: '11px',
+                              padding: '6px 8px',
+                              borderRadius: 'var(--radius-sm)',
+                              border: '1px solid var(--border-subtle)',
+                              backgroundColor: 'var(--bg-canvas)',
+                              color: 'var(--text-secondary)'
+                            }}
+                          >
+                            <strong style={{ color: 'var(--text-primary)' }}>T+{evt.tPlusMs}ms</strong> · {evt.action}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </section>
   );
 }
