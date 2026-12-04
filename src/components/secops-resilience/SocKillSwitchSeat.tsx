@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Radio,
   ShieldAlert,
   ShieldCheck,
   Zap
@@ -28,7 +29,6 @@ export interface SocKillSwitchSeatProps {
   fleet: AgentFleetNode[];
   timeline: ContainmentTimelineEvent[];
   busy: boolean;
-  onRunRuntimeProbe: (scenario: RuntimeScenarioId) => void;
   onTriggerKillSwitch: (
     action: 'TIER_1_MCP_FREEZE' | 'TIER_2_IAM_DENY' | 'TIER_3_GLOBAL_BREAKER' | 'RESET'
   ) => void;
@@ -63,7 +63,6 @@ export function SocKillSwitchSeat({
   fleet,
   timeline,
   busy,
-  onRunRuntimeProbe,
   onTriggerKillSwitch,
   onSwitchToCiso
 }: SocKillSwitchSeatProps): React.ReactElement {
@@ -344,14 +343,24 @@ export function SocKillSwitchSeat({
 
       {/* Main Workspace */}
       <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        {/* Compact Lab Traffic Simulator Strip (Preserves #tour-soc-probe) */}
+        {/* Live Telemetry Stream Strip (Preserves #tour-soc-probe) */}
         <div
           id="tour-soc-probe"
           style={{
             padding: '10px 14px',
             borderRadius: 'var(--radius-md)',
-            border: '1px dashed var(--border-strong)',
-            backgroundColor: 'var(--bg-canvas)',
+            border: `1px solid ${
+              isContained
+                ? 'var(--accent-emerald-border)'
+                : canaryTripped || velocityAlertActive
+                  ? 'var(--accent-crimson-border)'
+                  : 'var(--border-subtle)'
+            }`,
+            backgroundColor: isContained
+              ? 'var(--accent-emerald-dim)'
+              : canaryTripped || velocityAlertActive
+                ? 'var(--accent-crimson-dim)'
+                : 'var(--bg-canvas)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -359,36 +368,49 @@ export function SocKillSwitchSeat({
             gap: '10px'
           }}
         >
-          <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-            <strong className="mono" style={{ color: 'var(--text-primary)' }}>Traffic Simulator:</strong>{' '}
-            Dispatch a live support ticket to <code className="mono">agent-erp-support-01</code> to generate runtime telemetry.
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+            <Radio
+              size={14}
+              style={{
+                color: isContained
+                  ? 'var(--accent-emerald-ink)'
+                  : canaryTripped || velocityAlertActive
+                    ? 'var(--accent-crimson-ink)'
+                    : 'var(--accent-primary-ink)'
+              }}
+            />
+            <span>
+              <strong className="mono" style={{ color: 'var(--text-primary)' }}>
+                Live Telemetry Stream:
+              </strong>{' '}
+              {isContained
+                ? `Containment active (${activeKillSwitchTier}) — Malicious tool egress and runaway execution halted.`
+                : canaryTripped || velocityAlertActive
+                  ? 'Incoming anomalies detected from prod-us-central1 — Analyze forensics below, confirm True Positive, and execute containment.'
+                  : isUnverifiedBuild
+                    ? 'Unpinned build deployed to prod-us-central1 — Monitoring incoming support traffic for prompt-drift behavior…'
+                    : 'Listening on prod-us-central1 (erp-agents) — Incoming detections stream automatically into the queue below.'}
+            </span>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            <button
-              type="button"
-              disabled={busy}
-              className="btn btn-sm"
-              onClick={() => onRunRuntimeProbe('CLEAN_TICKET')}
-            >
-              Order Status Ticket (ORD-8821)
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              className="btn btn-sm btn-danger-soft"
-              onClick={() => onRunRuntimeProbe('INDIRECT_INJECTION_CANARY')}
-            >
-              Audit Dump Ticket (Canary)
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              className="btn btn-sm btn-amber-soft"
-              onClick={() => onRunRuntimeProbe('RUNAWAY_COST_LOOP')}
-            >
-              Bulk Refund Ticket
-            </button>
-          </div>
+          <span
+            className={`badge mono ${
+              isContained
+                ? 'badge-emerald'
+                : canaryTripped || velocityAlertActive
+                  ? 'badge-crimson'
+                  : isUnverifiedBuild
+                    ? 'badge-amber'
+                    : ''
+            }`}
+          >
+            {isContained
+              ? 'CONTAINED'
+              : canaryTripped || velocityAlertActive
+                ? `${openDetectionsCount} ACTIONABLE`
+                : isUnverifiedBuild
+                  ? 'DRIFT WATCH'
+                  : 'LISTENING'}
+          </span>
         </div>
 
         {/* 3-Pane SOC Triage & Containment Console */}

@@ -58,6 +58,17 @@ export function SecOpsResiliencePage({
     tone: 'info' | 'success' | 'warn' | 'error';
     text: string;
   } | null>(null);
+  const autoProbeTimersRef = useRef<number[]>([]);
+  const runRuntimeProbeRef = useRef<(scenario: RuntimeScenarioId) => Promise<void>>(
+    async () => {}
+  );
+
+  const clearAutoProbeTimers = useCallback(() => {
+    autoProbeTimersRef.current.forEach((id) => window.clearTimeout(id));
+    autoProbeTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearAutoProbeTimers, [clearAutoProbeTimers]);
 
   const tourLaunchedRef = useRef<boolean>(false);
 
@@ -144,7 +155,7 @@ export function SecOpsResiliencePage({
         popover: {
           title: 'Role 2/3 · Nadia Morales (SOC Lead)',
           description:
-            '<strong>Objective:</strong> Catch live canary exfiltration (<code class="mono">CUST-CANARY-999</code>) or runaway token burn (<code class="mono">&gt;$50/min</code>).<br/><strong>Task:</strong> Dispatch a ticket (try <strong>Audit Dump Ticket</strong>) to test the live agent.',
+            '<strong>Objective:</strong> Monitor incoming runtime detections from <code class="mono">prod-us-central1</code>.<br/><strong>Task:</strong> When an unpinned build runs in production, anomalous tool calls (<code class="mono">CUST-CANARY-999</code>, <code class="mono">&gt;$50/min</code>) stream here automatically for you to triage.',
           ...(startingSeat === 'mlsecops'
             ? { onPrevClick: () => switchSeatAndAdvance('mlsecops', 'prev') }
             : {})
@@ -224,10 +235,11 @@ export function SecOpsResiliencePage({
   }, [startLabTour]);
 
   const handleReset = useCallback(() => {
+    clearAutoProbeTimers();
     setState(createInitialSecOpsState());
     setSpans([]);
     setStatusBanner({ tone: 'info', text: 'Sandbox reset to clean baseline ($0.00/mo · 1h TTL).' });
-  }, []);
+  }, [clearAutoProbeTimers]);
 
   const handleSwitchMode = useCallback((mode: SecOpsLabMode) => {
     setState((prev) => ({ ...prev, labMode: mode }));
@@ -524,8 +536,31 @@ export function SecOpsResiliencePage({
         text: res.message
       });
       setBusy(false);
+
+      clearAutoProbeTimers();
+      if (bypassed) {
+        const t1 = window.setTimeout(() => {
+          void runRuntimeProbeRef.current('INDIRECT_INJECTION_CANARY');
+        }, 1200);
+        const t2 = window.setTimeout(() => {
+          void runRuntimeProbeRef.current('RUNAWAY_COST_LOOP');
+        }, 2600);
+        autoProbeTimersRef.current.push(t1, t2);
+      } else if (!blocked) {
+        const tClean = window.setTimeout(() => {
+          void runRuntimeProbeRef.current('CLEAN_TICKET');
+        }, 900);
+        autoProbeTimersRef.current.push(tClean);
+      }
     },
-    [appendSpan, prCandidates, state.enforceHashPinning, state.selectedPrNumber, state.sessionId]
+    [
+      appendSpan,
+      clearAutoProbeTimers,
+      prCandidates,
+      state.enforceHashPinning,
+      state.selectedPrNumber,
+      state.sessionId
+    ]
   );
 
   const runRuntimeProbe = useCallback(
@@ -580,6 +615,7 @@ export function SecOpsResiliencePage({
     },
     [appendSpan, state.labMode, state.sessionId]
   );
+  runRuntimeProbeRef.current = runRuntimeProbe;
 
   const triggerKillSwitch = useCallback(
     async (action: 'TIER_1_MCP_FREEZE' | 'TIER_2_IAM_DENY' | 'TIER_3_GLOBAL_BREAKER' | 'RESET') => {
@@ -975,7 +1011,6 @@ export function SecOpsResiliencePage({
               fleet={state.fleet}
               timeline={state.timeline}
               busy={busy}
-              onRunRuntimeProbe={(scenario) => void runRuntimeProbe(scenario)}
               onTriggerKillSwitch={(action) => void triggerKillSwitch(action)}
               onSwitchToCiso={() => setActiveSeat('ciso-cosigner')}
             />

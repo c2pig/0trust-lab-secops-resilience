@@ -31,9 +31,9 @@ const NODE_DATA: Record<FlowMode, Record<NodeId, NodeDetail>> = {
       next: 'Switch to Nadia Morales to inspect the live agent →'
     },
     3: {
-      title: 'Step 3: Live Agent Support Ticket (Nadia Morales)',
-      cta: 'Send a suspicious support ticket to the agent',
-      result: 'The drifted agent attempts export_ticket(CUST-CANARY-999) and trips the 423 Canary Guard.',
+      title: 'Step 3: Incoming Live Traffic Hits Drifted Agent (Nadia Morales)',
+      cta: 'Inspect the incoming CRITICAL detections in Nadia’s War Room',
+      result: 'Live support traffic triggers export_ticket(CUST-CANARY-999) on the drifted agent, tripping the 423 Canary Guard.',
       next: 'Use the 3-Tier Kill Switchboard to contain it →'
     },
     4: {
