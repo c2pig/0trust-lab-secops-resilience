@@ -300,7 +300,9 @@ export function CisoDualCustodySeat({
                               ? 'badge-crimson'
                               : evt.outcome === 'BLOCKED'
                                 ? 'badge-amber'
-                                : 'badge-emerald'
+                                : evt.outcome === 'RESET'
+                                  ? 'badge-slate'
+                                  : 'badge-emerald'
                           }`}
                         >
                           {evt.outcome}

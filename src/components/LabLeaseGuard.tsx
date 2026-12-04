@@ -113,6 +113,7 @@ export function LabLeaseGuard({
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [expiredNotice, setExpiredNotice] = useState<boolean>(false);
 
   const widgetContainerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
@@ -283,6 +284,7 @@ export function LabLeaseGuard({
               ? data.retryAfterSec
               : 0;
         captureCountdown(serverRemaining);
+        setExpiredNotice(false);
         setStatus({ ...data, enabled: true, state: 'active', isOwner: true });
       } else {
         setErrorMsg(data.message || 'Unable to start lab session. Please try again.');
@@ -310,10 +312,16 @@ export function LabLeaseGuard({
     }
 
     if (prevState === 'active' && nextState !== null) {
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll('.driver-overlay, .driver-popover').forEach((el) => el.remove());
+        document.body.classList.remove('driver-active');
+      }
+      setTurnstileToken(null);
       if (releasedManuallyRef.current) {
         releasedManuallyRef.current = false;
         return;
       }
+      setExpiredNotice(true);
       onLeaseEndedRef.current?.();
     }
   }, [status?.state]);
@@ -468,45 +476,49 @@ export function LabLeaseGuard({
       <>
         <div
           style={{
-            position: 'fixed',
-            bottom: '56px',
-            right: '16px',
-            zIndex: 55,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '8px 12px',
-            borderRadius: '999px',
+            position: 'sticky',
+            top: 0,
+            zIndex: 50,
             backgroundColor: '#0f172a',
             color: '#ffffff',
-            boxShadow: 'var(--shadow-lg)',
-            fontSize: '13px',
+            borderBottom: '1px solid rgba(255,255,255,0.12)',
+            padding: '6px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            fontSize: '12.5px',
             fontWeight: 600
           }}
         >
-          <Clock size={14} style={{ color: remainingSec <= 30 ? '#f87171' : '#38bdf8' }} />
-          <span className="mono">Session {formatCountdown(remainingSec)}</span>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => void handleRelease()}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: '3px 9px',
-              borderRadius: '999px',
-              border: '1px solid rgba(255,255,255,0.22)',
-              backgroundColor: 'rgba(255,255,255,0.1)',
-              color: '#ffffff',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            <LogOut size={12} />
-            <span>End Lab</span>
-          </button>
+          <span style={{ color: '#cbd5e1', fontSize: '12px' }}>
+            Dedicated Live GCP Lab Session
+          </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+            <Clock size={14} style={{ color: remainingSec <= 30 ? '#f87171' : '#38bdf8' }} />
+            <span className="mono">Session {formatCountdown(remainingSec)}</span>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleRelease()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: '1px solid rgba(255,255,255,0.22)',
+                backgroundColor: 'rgba(255,255,255,0.1)',
+                color: '#ffffff',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <LogOut size={12} />
+              <span>End Lab</span>
+            </button>
+          </div>
         </div>
         {children}
       </>
@@ -566,7 +578,7 @@ export function LabLeaseGuard({
           <div>
             <h1 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>{labTitle}</h1>
             <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Dedicated 3-Minute Live Security Bench
+              Dedicated 5-Minute Live Security Bench
             </div>
           </div>
         </div>
@@ -593,6 +605,22 @@ export function LabLeaseGuard({
           </div>
         ) : (
           <>
+            {expiredNotice && (
+              <div
+                role="status"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: 'var(--accent-amber-dim)',
+                  border: '1px solid var(--accent-amber-border)',
+                  color: 'var(--accent-amber-ink)',
+                  fontSize: '13px'
+                }}
+              >
+                Your previous lab session expired. Complete the check below to start a new 5-minute session.
+              </div>
+            )}
+
             <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', margin: 0 }}>
               Complete the Cloudflare Turnstile check to claim exclusive access to this lab for 5 minutes.
             </p>
@@ -622,7 +650,7 @@ export function LabLeaseGuard({
               onClick={() => void handleAcquire()}
               style={{ width: '100%', justifyContent: 'center', padding: '10px 16px', fontSize: '14px' }}
             >
-              {submitting ? 'Starting Lab Session…' : 'Start 3-Minute Lab Session'}
+              {submitting ? 'Starting Lab Session…' : 'Start 5-Minute Lab Session'}
             </button>
           </>
         )}
