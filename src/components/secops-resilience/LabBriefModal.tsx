@@ -6,7 +6,7 @@ export interface LabBriefModalProps {
   onClose: () => void;
 }
 
-type BriefTab = 'scenarios' | 'objective';
+type BriefTab = 'scenarios' | 'objective' | 'architecture';
 
 export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.ReactElement | null {
   const [activeTab, setActiveTab] = useState<BriefTab>('scenarios');
@@ -145,6 +145,22 @@ export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.Reac
           >
             2. Objective
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('architecture')}
+            style={{
+              padding: '11px 2px',
+              border: 'none',
+              borderBottom: activeTab === 'architecture' ? '2px solid var(--accent-primary)' : '2px solid transparent',
+              backgroundColor: 'transparent',
+              color: activeTab === 'architecture' ? 'var(--accent-primary-ink)' : 'var(--text-secondary)',
+              fontSize: '13px',
+              fontWeight: activeTab === 'architecture' ? 700 : 600,
+              cursor: 'pointer'
+            }}
+          >
+            3. Architecture
+          </button>
         </div>
 
         {/* SVG Diagram Body */}
@@ -224,7 +240,7 @@ export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.Reac
               <text x="698" y="198" fontSize="12.5" fontWeight="700" fill="#065f46">4. Nadia (SOC)</text>
               <text x="698" y="218" fontSize="12" fill="#475569">200 Allowed baseline</text>
             </svg>
-          ) : (
+          ) : activeTab === 'objective' ? (
             <svg
               viewBox="0 0 880 310"
               role="img"
@@ -301,6 +317,86 @@ export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.Reac
               <rect x="470" y="224" width="390" height="62" rx="8" fill="#fef2f2" stroke="#fca5a5" strokeWidth="1.5" />
               <text x="484" y="246" fontSize="12.5" fontWeight="700" fill="#991b1b">Tier 3 · Halt Production Fleet (2-of-2 FIDO2)</text>
               <text x="484" y="266" fontSize="12" fill="#991b1b">Fails closed (403) until CISO signs ECDSA P-256 challenge</text>
+            </svg>
+          ) : (
+            <svg
+              viewBox="0 0 880 296"
+              role="img"
+              aria-label="Live GCP Architecture Diagram"
+              style={{ width: '100%', minWidth: '660px', height: 'auto', display: 'block' }}
+            >
+              <defs>
+                <marker id="ar-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+                </marker>
+                <marker id="ar-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+                </marker>
+                <marker id="ar-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+                </marker>
+                <marker id="ar-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626" />
+                </marker>
+              </defs>
+
+              {/* Column 1: Browser + Edge */}
+              <rect x="6" y="10" width="224" height="122" rx="10" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+              <text x="20" y="34" fontSize="12.5" fontWeight="700" fill="#0f172a">1. Browser SPA</text>
+              <text x="20" y="54" fontSize="12" fill="#475569">• Kieran (Release Gate)</text>
+              <text x="20" y="72" fontSize="12" fill="#475569">• Nadia (SOC Table + Sidebar)</text>
+              <text x="20" y="90" fontSize="12" fill="#475569">• Morgan (FIDO2 Approvals)</text>
+              <text x="20" y="114" fontSize="11.5" fontWeight="600" fill="#2563eb">Sandbox | Live (GCP)</text>
+
+              <line x1="118" y1="132" x2="118" y2="160" stroke="#2563eb" strokeWidth="2" markerEnd="url(#ar-blue)" />
+
+              <rect x="6" y="164" width="224" height="118" rx="10" fill="#fff7ed" stroke="#fdba74" strokeWidth="1.5" />
+              <text x="20" y="188" fontSize="12.5" fontWeight="700" fill="#9a3412">2. Cloudflare Edge</text>
+              <text x="20" y="208" fontSize="12" fill="#475569">• Static SPA hosting</text>
+              <text x="20" y="226" fontSize="12" fill="#475569">• Turnstile + Session Lease</text>
+              <text x="20" y="244" fontSize="12" fill="#475569">• Zero-trust API router</text>
+              <text x="20" y="264" fontSize="11.5" fontWeight="600" fill="#9a3412">W3C traceparent injected</text>
+
+              {/* Edge -> GCP Cloud Run */}
+              <path d="M 230 223 L 260 223 L 260 148 L 282 148" fill="none" stroke="#2563eb" strokeWidth="2" markerEnd="url(#ar-blue)" />
+
+              {/* Column 2: GCP Cloud Run */}
+              <rect x="286" y="10" width="290" height="272" rx="10" fill="#f0fdf4" stroke="#4ade80" strokeWidth="1.6" />
+              <text x="302" y="34" fontSize="12.5" fontWeight="700" fill="#166534">3. GCP Serverless Backend</text>
+
+              <rect x="302" y="48" width="258" height="122" rx="8" fill="#ffffff" stroke="#059669" strokeWidth="1.8" />
+              <text x="316" y="70" fontSize="12.5" fontWeight="700" fill="#0f172a">Cloud Run API (Node 22)</text>
+              <text x="316" y="90" fontSize="12" fill="#475569">• Fail-closed origin guard</text>
+              <text x="316" y="108" fontSize="12" fill="#475569">• AI-BOM &amp; Canary enforcement</text>
+              <text x="316" y="126" fontSize="12" fill="#475569">• 3-Tier Kill Switch API</text>
+              <text x="316" y="148" fontSize="11.5" fontWeight="600" fill="#065f46">Workload Identity (ADC)</text>
+
+              <rect x="302" y="186" width="258" height="80" rx="8" fill="#ffffff" stroke="#16a34a" strokeWidth="1.5" />
+              <text x="316" y="208" fontSize="12.5" fontWeight="700" fill="#0f172a">Firestore Native</text>
+              <text x="316" y="228" fontSize="12" fill="#475569">• Ephemeral session state (1h TTL)</text>
+              <text x="316" y="246" fontSize="12" fill="#475569">• Tier-1 MCP Freeze &amp; caches</text>
+
+              <line x1="431" y1="170" x2="431" y2="182" stroke="#059669" strokeWidth="2" markerEnd="url(#ar-green)" />
+
+              {/* Column 3: Live GCP Targets & External Trust */}
+              <line x1="560" y1="74" x2="608" y2="52" stroke="#059669" strokeWidth="2" markerEnd="url(#ar-green)" />
+              <line x1="560" y1="112" x2="608" y2="144" stroke="#dc2626" strokeWidth="2" markerEnd="url(#ar-red)" />
+              <line x1="560" y1="148" x2="608" y2="236" stroke="#475569" strokeWidth="1.8" strokeDasharray="5 3" markerEnd="url(#ar-arr)" />
+
+              <rect x="612" y="10" width="260" height="80" rx="8" fill="#ffffff" stroke="#059669" strokeWidth="1.5" />
+              <text x="626" y="34" fontSize="12.5" fontWeight="700" fill="#065f46">Vertex AI Gemini (Live Mode)</text>
+              <text x="626" y="54" fontSize="12" fill="#475569">Evaluates live agent prompts</text>
+              <text x="626" y="72" fontSize="12" fill="#475569">&amp; inspects tool calls</text>
+
+              <rect x="612" y="104" width="260" height="80" rx="8" fill="#ffffff" stroke="#dc2626" strokeWidth="1.5" />
+              <text x="626" y="128" fontSize="12.5" fontWeight="700" fill="#991b1b">GCP IAM API (Live Mode)</text>
+              <text x="626" y="148" fontSize="12" fill="#475569">Tier 2 disables disposable</text>
+              <text x="626" y="166" fontSize="12" fill="#475569">agent service account</text>
+
+              <rect x="612" y="198" width="260" height="84" rx="8" fill="#faf5ff" stroke="#d8b4fe" strokeWidth="1.5" />
+              <text x="626" y="222" fontSize="12.5" fontWeight="700" fill="#6b21a8">Supply Chain &amp; OTLP</text>
+              <text x="626" y="242" fontSize="12" fill="#475569">• GitHub PRs &amp; Actions DAG</text>
+              <text x="626" y="260" fontSize="12" fill="#475569">• Sigstore Rekor + Grafana OTLP</text>
             </svg>
           )}
         </div>
