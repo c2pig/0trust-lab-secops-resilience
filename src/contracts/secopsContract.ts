@@ -46,7 +46,7 @@ export interface ContainmentTimelineEvent {
   tPlusMs: number;
   actor: string;
   action: string;
-  outcome: 'DETECTED' | 'CONTAINED' | 'BLOCKED' | 'ATTESTED';
+  outcome: 'DETECTED' | 'CONTAINED' | 'BLOCKED' | 'ATTESTED' | 'RESET';
   detail: string;
 }
 

@@ -163,15 +163,43 @@ export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.Reac
           </button>
         </div>
 
-        {/* SVG Diagram Body */}
-        <div style={{ padding: '18px', overflowX: 'auto' }}>
+        {/* Concise TL;DR + SVG Diagram Body */}
+        <div style={{ padding: '18px', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: '8px',
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--bg-canvas)',
+              border: '1px solid var(--border-subtle)',
+              fontSize: '12px',
+              color: 'var(--text-secondary)'
+            }}
+          >
+            <div>
+              <strong style={{ color: 'var(--text-primary)' }}>1. Supply Chain:</strong> Unpinned tags let prompt drift into prod; SHA-256 pinning blocks it (403).
+            </div>
+            <div>
+              <strong style={{ color: 'var(--text-primary)' }}>2. Runtime Guard:</strong> Canary tripwires &amp; velocity guards catch exfil/loops (423) in milliseconds.
+            </div>
+            <div>
+              <strong style={{ color: 'var(--text-primary)' }}>3. Kill Switch:</strong> Tier 1/2 isolate fast; Tier 3 fleet halt requires 2-of-2 CISO FIDO2 co-sign.
+            </div>
+          </div>
+
           {activeTab === 'scenarios' ? (
             <svg
               viewBox="0 0 880 264"
               role="img"
               aria-label="Lab Scenarios Diagram"
-              style={{ width: '100%', minWidth: '660px', height: 'auto', display: 'block' }}
+              style={{ width: '100%', maxWidth: '100%', height: 'auto', display: 'block' }}
             >
+              <title>Lab Scenarios: Unprotected Drift vs. SHA-256 Pinned Admission</title>
+              <desc>
+                Scenario A shows an unpinned PR shipping prompt drift, triggering 423 canary/loop alerts in Nadia's SOC table, Morgan co-signing with FIDO2, and halting the fleet. Scenario B shows SHA-256 pinning blocking the unsafe PR (403) while shipping the pinned PR cleanly.
+              </desc>
               <defs>
                 <marker id="lb-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                   <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706" />
@@ -245,7 +273,7 @@ export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.Reac
               viewBox="0 0 880 310"
               role="img"
               aria-label="Unified Security Objective Diagram"
-              style={{ width: '100%', minWidth: '660px', height: 'auto', display: 'block' }}
+              style={{ width: '100%', maxWidth: '100%', height: 'auto', display: 'block' }}
             >
               <defs>
                 <marker id="obj-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
@@ -323,7 +351,7 @@ export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.Reac
               viewBox="0 0 880 296"
               role="img"
               aria-label="Live GCP Architecture Diagram"
-              style={{ width: '100%', minWidth: '660px', height: 'auto', display: 'block' }}
+              style={{ width: '100%', maxWidth: '100%', height: 'auto', display: 'block' }}
             >
               <defs>
                 <marker id="ar-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">

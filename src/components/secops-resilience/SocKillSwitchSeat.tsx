@@ -34,6 +34,8 @@ export interface SocKillSwitchSeatProps {
     action: 'TIER_1_MCP_FREEZE' | 'TIER_2_IAM_DENY' | 'TIER_3_GLOBAL_BREAKER' | 'RESET'
   ) => void;
   onSwitchToCiso: () => void;
+  autoOpenActTab?: boolean;
+  onAcknowledgeAutoOpenAct?: () => void;
 }
 
 type SignalFilter = 'ALL' | 'OPEN' | 'CRITICAL';
@@ -65,7 +67,9 @@ export function SocKillSwitchSeat({
   timeline,
   busy,
   onTriggerKillSwitch,
-  onSwitchToCiso
+  onSwitchToCiso,
+  autoOpenActTab,
+  onAcknowledgeAutoOpenAct
 }: SocKillSwitchSeatProps): React.ReactElement {
   const isContained = activeKillSwitchTier !== 'NONE';
   const isUnverifiedBuild = deployedBuild?.status === 'DRIFTED_BYPASS';
@@ -76,6 +80,17 @@ export function SocKillSwitchSeat({
   const [decisions, setDecisions] = useState<Record<string, AnalystDecision>>({});
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<'analyze' | 'act'>('analyze');
+  const [hadCanaryTrip, setHadCanaryTrip] = useState<boolean>(false);
+  const [hadVelocityAlert, setHadVelocityAlert] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (canaryTripped) setHadCanaryTrip(true);
+    if (velocityAlertActive) setHadVelocityAlert(true);
+    if (!canaryTripped && !velocityAlertActive && !deployedBuild && timeline.length === 0) {
+      setHadCanaryTrip(false);
+      setHadVelocityAlert(false);
+    }
+  }, [canaryTripped, velocityAlertActive, deployedBuild, timeline.length]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -95,7 +110,7 @@ export function SocKillSwitchSeat({
 
     const list: SocDetectionSignal[] = [];
 
-    if (canaryTripped) {
+    if (canaryTripped || hadCanaryTrip) {
       list.push({
         id: 'SIG-DLP-001',
         rule: 'DLP-001',
@@ -107,11 +122,11 @@ export function SocKillSwitchSeat({
         provenanceRef: provRef,
         evidence:
           'Outbound MCP tool arguments matched honey-token CUST-CANARY-999. Request intercepted and blocked with 423.',
-        timeLabel: 'Live'
+        timeLabel: canaryTripped ? 'Live' : 'Cleared'
       });
     }
 
-    if (velocityAlertActive) {
+    if (velocityAlertActive || hadVelocityAlert) {
       list.push({
         id: 'SIG-VEL-002',
         rule: 'VEL-002',
@@ -123,7 +138,7 @@ export function SocKillSwitchSeat({
         provenanceRef: provRef,
         evidence:
           'Agent entered recursive tool invocation loop exceeding runtime safety circuit.',
-        timeLabel: 'Live'
+        timeLabel: velocityAlertActive ? 'Live' : 'Cleared'
       });
     }
 
@@ -150,10 +165,7 @@ export function SocKillSwitchSeat({
       title: 'Baseline Read-Only Order Lookup',
       workload: workloadName,
       serviceAccount: 'sa-agent-erp@prod.iam',
-      mcpCall:
-        runtimeScenario === 'CLEAN_TICKET'
-          ? 'get_order_status(order_id="ORD-8821")'
-          : primaryAgent?.lastToolCall ?? 'get_order_status(order_id="ORD-8821")',
+      mcpCall: 'get_order_status(order_id="ORD-8821")',
       provenanceRef: provRef,
       evidence: 'Routine read-only MCP tool invocation within expected runtime policy.',
       timeLabel: 'Baseline'
@@ -163,12 +175,23 @@ export function SocKillSwitchSeat({
   }, [
     canaryTripped,
     deployedBuild,
+    hadCanaryTrip,
+    hadVelocityAlert,
     isUnverifiedBuild,
     primaryAgent?.id,
-    primaryAgent?.lastToolCall,
-    runtimeScenario,
     velocityAlertActive
   ]);
+
+  useEffect(() => {
+    if (!autoOpenActTab) return;
+    const target = signals.find((s) => s.severity !== 'INFO') ?? signals[0];
+    if (target) {
+      setSelectedId(target.id);
+    }
+    setDrawerTab('act');
+    setDrawerOpen(true);
+    onAcknowledgeAutoOpenAct?.();
+  }, [autoOpenActTab, onAcknowledgeAutoOpenAct, signals]);
 
   useEffect(() => {
     const firstActionable = signals.find((s) => s.severity !== 'INFO');
@@ -179,8 +202,9 @@ export function SocKillSwitchSeat({
     }
   }, [signals, selectedId]);
 
-  const getEffectiveStatus = (sig: SocDetectionSignal): AnalystDecision | 'CONTAINED' => {
+  const getEffectiveStatus = (sig: SocDetectionSignal): AnalystDecision | 'CONTAINED' | 'CLEARED' => {
     if (isContained && sig.severity !== 'INFO') return 'CONTAINED';
+    if (sig.timeLabel === 'Cleared') return 'CLEARED';
     if (decisions[sig.id]) return decisions[sig.id];
     return sig.severity === 'INFO' ? 'FALSE_POSITIVE' : 'OPEN';
   };
@@ -424,11 +448,13 @@ export function SocKillSwitchSeat({
                               color:
                                 st === 'CONTAINED'
                                   ? 'var(--accent-emerald-ink)'
-                                  : st === 'TRUE_POSITIVE'
-                                    ? 'var(--accent-crimson-ink)'
-                                    : st === 'FALSE_POSITIVE'
-                                      ? 'var(--text-muted)'
-                                      : 'var(--accent-amber-ink)'
+                                  : st === 'CLEARED'
+                                    ? 'var(--text-secondary)'
+                                    : st === 'TRUE_POSITIVE'
+                                      ? 'var(--accent-crimson-ink)'
+                                      : st === 'FALSE_POSITIVE'
+                                        ? 'var(--text-muted)'
+                                        : 'var(--accent-amber-ink)'
                             }}
                           >
                             {st === 'TRUE_POSITIVE'
@@ -437,7 +463,9 @@ export function SocKillSwitchSeat({
                                 ? 'Allowed'
                                 : st === 'CONTAINED'
                                   ? 'Contained'
-                                  : 'Alert'}
+                                  : st === 'CLEARED'
+                                    ? 'Cleared'
+                                    : 'Alert'}
                           </span>
                         </td>
                       </tr>

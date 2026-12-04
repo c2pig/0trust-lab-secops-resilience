@@ -6,7 +6,6 @@ import {
   BomBuildPresetId,
   PullRequestNumber,
   RuntimeScenarioId,
-  SecOpsLabMode,
   SecOpsResilienceState,
   SecOpsSeatId
 } from '../contracts/secopsContract';
@@ -18,8 +17,10 @@ import {
   createInitialPrPipelineState,
   createInitialSecOpsState,
   createLivePrApi,
+  createSecOpsSpan,
   EXPECTED_PROMPT_SHA256,
   fetchPrCandidatesApi,
+  generateTraceparent,
   PR_CANDIDATES,
   type PrCandidateMeta,
   refreshPipelineRunApi,
@@ -54,6 +55,7 @@ export function SecOpsResiliencePage({
   const [refreshingRun, setRefreshingRun] = useState(false);
   const [creatingPr, setCreatingPr] = useState(false);
   const [showLabFlow, setShowLabFlow] = useState(false);
+  const [autoOpenSocActTab, setAutoOpenSocActTab] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     tone: 'info' | 'success' | 'warn' | 'error';
     text: string;
@@ -71,6 +73,8 @@ export function SecOpsResiliencePage({
   useEffect(() => clearAutoProbeTimers, [clearAutoProbeTimers]);
 
   const tourLaunchedRef = useRef<boolean>(false);
+  const sessionStartMsRef = useRef<number>(Date.now());
+  const getElapsedMs = useCallback(() => Math.max(1, Date.now() - sessionStartMsRef.current), []);
 
   const appendSpan = useCallback((span: ObservabilitySpan) => {
     setSpans((prev) => [span, ...prev].slice(0, 40));
@@ -190,7 +194,7 @@ export function SecOpsResiliencePage({
         popover: {
           title: 'Lab Controls',
           description:
-            'Click <strong>Lab Tour</strong> from any persona for that role’s guided tasks, <strong>Lab Brief</strong> for the Scenarios &amp; Objective diagrams, or <strong>Reset</strong> to restore the baseline sandbox.',
+            'Click <strong>Lab Tour</strong> from any persona for that role’s guided tasks, <strong>Lab Brief</strong> for the Scenarios &amp; Objective diagrams, or <strong>Reset</strong> to restore the baseline lab state.',
           doneBtnText: 'Done',
           onNextClick: () => {
             setState((prev) => ({ ...prev, activeSeat: 'mlsecops' }));
@@ -228,21 +232,12 @@ export function SecOpsResiliencePage({
 
   const handleReset = useCallback(() => {
     clearAutoProbeTimers();
+    sessionStartMsRef.current = Date.now();
     setState(createInitialSecOpsState());
     setSpans([]);
-    setStatusBanner({ tone: 'info', text: 'Sandbox reset to clean baseline ($0.00/mo · 1h TTL).' });
+    setAutoOpenSocActTab(false);
+    setStatusBanner({ tone: 'info', text: 'Lab reset to clean baseline (Live GCP).' });
   }, [clearAutoProbeTimers]);
-
-  const handleSwitchMode = useCallback((mode: SecOpsLabMode) => {
-    setState((prev) => ({ ...prev, labMode: mode }));
-    setStatusBanner({
-      tone: 'info',
-      text:
-        mode === 'live'
-          ? 'Live (GCP) mode enabled: Runtime probes invoke Vertex AI Gemini and Tier-2 / Reset toggle the sandbox agent SA via GCP IAM (falls back to Sandbox if unconfigured).'
-          : 'Sandbox mode enabled ($0.00/visitor deterministic simulation).'
-    });
-  }, []);
 
   const seats: RoleSeatItem<SecOpsSeatId>[] = useMemo(() => buildSecOpsSeats(state), [state]);
   const globalStatus = useMemo(() => getGlobalStatusMeta(state), [state]);
@@ -513,7 +508,7 @@ export function SecOpsResiliencePage({
             {
               id: `tl_${Date.now()}`,
               timestamp: new Date().toISOString(),
-              tPlusMs: prev.timeline.length * 45 + 18,
+              tPlusMs: getElapsedMs(),
               actor: 'Kieran Patel (MLSecOps)',
               action: `CI/CD PR #${prNum} (pinning=${String(enforce)})`,
               outcome: blocked ? 'BLOCKED' : 'ATTESTED',
@@ -590,7 +585,7 @@ export function SecOpsResiliencePage({
           {
             id: `tl_${Date.now()}`,
             timestamp: new Date().toISOString(),
-            tPlusMs: prev.timeline.length * 45 + res.containmentMs,
+            tPlusMs: getElapsedMs(),
             actor: 'Runtime Canary Guard',
             action: `Runtime Probe (${scenario})`,
             outcome: res.tripped ? 'DETECTED' : 'ATTESTED',
@@ -631,7 +626,7 @@ export function SecOpsResiliencePage({
             {
               id: `tl_${Date.now()}`,
               timestamp: new Date().toISOString(),
-              tPlusMs: prev.timeline.length * 45 + 12,
+              tPlusMs: getElapsedMs(),
               actor: 'Nadia Morales (SOC Lead)',
               action: 'Attempt Tier 3 Global Breaker',
               outcome: 'BLOCKED',
@@ -671,13 +666,13 @@ export function SecOpsResiliencePage({
           {
             id: `tl_${Date.now()}`,
             timestamp: new Date().toISOString(),
-            tPlusMs: prev.timeline.length * 45 + res.containmentMs,
+            tPlusMs: getElapsedMs(),
             actor:
               action === 'TIER_3_GLOBAL_BREAKER'
                 ? 'Nadia Morales + Morgan Vance (2-of-2)'
                 : 'Nadia Morales (SOC Lead)',
             action: `Kill Switch: ${action}`,
-            outcome: 'CONTAINED',
+            outcome: action === 'RESET' ? 'RESET' : 'CONTAINED',
             detail: res.message
           }
         ]
@@ -690,7 +685,26 @@ export function SecOpsResiliencePage({
   );
 
   const handleCisoCosign = useCallback(async () => {
+    const started = performance.now();
     const signed = await signBreakGlassChallenge(state.sessionId);
+    const latencyMs = Math.max(1, Math.round(performance.now() - started));
+    appendSpan(
+      createSecOpsSpan({
+        sessionId: state.sessionId,
+        traceparent: generateTraceparent(),
+        method: 'SIGN',
+        path: '/webcrypto/ecdsa-p256/cosign',
+        status: 200,
+        latencyMs,
+        origin: 'browser-webcrypto-fallback',
+        summary: {
+          assertion_id: signed.assertionId,
+          algorithm: signed.algorithm,
+          actor: 'Morgan Vance (CISO)',
+          tier3_unlocked: true
+        }
+      })
+    );
     setState((prev) => ({
       ...prev,
       cisoCosignVerified: true,
@@ -701,7 +715,7 @@ export function SecOpsResiliencePage({
         {
           id: `tl_${Date.now()}`,
           timestamp: new Date().toISOString(),
-          tPlusMs: prev.timeline.length * 45 + 95,
+          tPlusMs: getElapsedMs(),
           actor: 'Morgan Vance (CISO)',
           action: `Dual-Custody Co-Sign (${signed.algorithm})`,
           outcome: 'ATTESTED',
@@ -713,7 +727,7 @@ export function SecOpsResiliencePage({
       tone: 'success',
       text: `CISO dual-custody assertion recorded (${signed.assertionId} · ${signed.algorithm}). Tier 3 Global Circuit Breaker unlocked.`
     });
-  }, [state.sessionId]);
+  }, [appendSpan, getElapsedMs, state.sessionId]);
 
   const handleCisoDeny = useCallback(() => {
     setState((prev) => ({
@@ -725,7 +739,7 @@ export function SecOpsResiliencePage({
         {
           id: `tl_${Date.now()}`,
           timestamp: new Date().toISOString(),
-          tPlusMs: prev.timeline.length * 45 + 60,
+          tPlusMs: getElapsedMs(),
           actor: 'Morgan Vance (CISO)',
           action: 'Denied Fleet Halt Request',
           outcome: 'BLOCKED',
@@ -737,7 +751,7 @@ export function SecOpsResiliencePage({
       tone: 'warn',
       text: 'Fleet halt request denied by CISO. Use surgical MCP freeze or IAM quarantine in SOC.'
     });
-  }, []);
+  }, [getElapsedMs]);
 
   const decodedProofSections: XRayDecodedProofSection[] = useMemo(() => {
     const sections: XRayDecodedProofSection[] = [
@@ -788,8 +802,7 @@ export function SecOpsResiliencePage({
       {/* 1. Compact AppShell Top Header */}
       <header
         style={{
-          position: 'sticky',
-          top: 0,
+          position: 'relative',
           zIndex: 40,
           backgroundColor: 'rgba(255, 255, 255, 0.96)',
           backdropFilter: 'blur(8px)',
@@ -800,21 +813,22 @@ export function SecOpsResiliencePage({
           style={{
             maxWidth: '1280px',
             margin: '0 auto',
-            padding: '0 16px',
-            height: '56px',
+            padding: '8px 16px',
+            minHeight: '56px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '12px'
+            flexWrap: 'wrap',
+            gap: '10px'
           }}
         >
           {/* Left: Back + Title + Global Status Pill */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={onBack}
               className="btn btn-sm"
-              style={{ padding: '5px 9px' }}
+              style={{ padding: '5px 9px', flexShrink: 0 }}
               title="All Labs"
             >
               <ArrowLeft size={13} />
@@ -825,6 +839,8 @@ export function SecOpsResiliencePage({
                 fontSize: '14px',
                 fontWeight: 700,
                 color: 'var(--text-primary)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap'
               }}
             >
@@ -832,14 +848,14 @@ export function SecOpsResiliencePage({
             </span>
             <span
               className={`badge ${globalStatus.badgeClass}`}
-              style={{ whiteSpace: 'nowrap', fontSize: '12px' }}
+              style={{ whiteSpace: 'nowrap', fontSize: '11.5px', flexShrink: 0 }}
             >
               {globalStatus.label}
             </span>
           </div>
 
-          {/* Right: Containment Clock + Mode Toggle + Dropdown Role Switcher + Lab Tour + Reset */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          {/* Right: Containment Clock + Live GCP Badge + Dropdown Role Switcher + Lab Controls */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {state.containmentClockMs !== null && (
               <span className="badge badge-emerald mono" style={{ fontVariantNumeric: 'tabular-nums' }}>
                 <Clock size={12} />
@@ -847,50 +863,13 @@ export function SecOpsResiliencePage({
               </span>
             )}
 
-            <div
-              role="group"
-              aria-label="Execution mode"
-              style={{
-                display: 'inline-flex',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--border-strong)',
-                overflow: 'hidden'
-              }}
+            <span
+              className="badge badge-emerald"
+              title="Runtime probes invoke GCP Vertex AI Gemini and Tier-2 / Reset toggle GCP IAM"
+              style={{ fontSize: '11.5px', whiteSpace: 'nowrap' }}
             >
-              <button
-                type="button"
-                onClick={() => handleSwitchMode('sandbox')}
-                style={{
-                  padding: '5px 8px',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor:
-                    state.labMode === 'sandbox' ? 'var(--text-primary)' : 'var(--bg-surface)',
-                  color: state.labMode === 'sandbox' ? '#ffffff' : 'var(--text-secondary)'
-                }}
-              >
-                Sandbox
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchMode('live')}
-                style={{
-                  padding: '5px 8px',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                  border: 'none',
-                  borderLeft: '1px solid var(--border-strong)',
-                  cursor: 'pointer',
-                  backgroundColor:
-                    state.labMode === 'live' ? 'var(--text-primary)' : 'var(--bg-surface)',
-                  color: state.labMode === 'live' ? '#ffffff' : 'var(--text-secondary)'
-                }}
-              >
-                Live (GCP)
-              </button>
-            </div>
+              Live (GCP)
+            </span>
 
             <RoleSwitcherBar
               seats={seats}
@@ -1029,6 +1008,8 @@ export function SecOpsResiliencePage({
               busy={busy}
               onTriggerKillSwitch={(action) => void triggerKillSwitch(action)}
               onSwitchToCiso={() => setActiveSeat('ciso-cosigner')}
+              autoOpenActTab={autoOpenSocActTab}
+              onAcknowledgeAutoOpenAct={() => setAutoOpenSocActTab(false)}
             />
           )}
 
@@ -1045,7 +1026,16 @@ export function SecOpsResiliencePage({
               busy={busy}
               onCisoCosign={handleCisoCosign}
               onCisoDeny={handleCisoDeny}
-              onSwitchToSoc={() => setActiveSeat('soc-commander')}
+              onSwitchToSoc={() => {
+                setActiveSeat('soc-commander');
+                if (state.cisoCosignVerified && state.activeKillSwitchTier !== 'TIER_3_GLOBAL_BREAKER') {
+                  setAutoOpenSocActTab(true);
+                  setStatusBanner({
+                    tone: 'info',
+                    text: 'CISO FIDO2 co-sign verified. Click "Tier 3 · Global Fleet Circuit Breaker" in the containment sidebar to halt the fleet.'
+                  });
+                }
+              }}
             />
           )}
         </div>
