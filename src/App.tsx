@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { LabLeaseGuard } from './shell';
 import { SecOpsResiliencePage } from './pages/SecOpsResiliencePage';
 import { LabFlowModal } from './components/secops-resilience/LabFlowModal';
+import { PreLabBriefingDiagrams } from './components/secops-resilience/PreLabBriefingDiagrams';
 
 export default function App(): React.ReactElement {
   const [showLabFlow, setShowLabFlow] = useState(false);
@@ -12,6 +13,7 @@ export default function App(): React.ReactElement {
         labSlug="secops-resilience"
         labTitle="AI Supply Chain & Runtime Kill Switch"
         onOpenLabFlow={() => setShowLabFlow(true)}
+        preLabBriefing={<PreLabBriefingDiagrams />}
       >
         <SecOpsResiliencePage
           onOpenLabFlow={() => setShowLabFlow(true)}
