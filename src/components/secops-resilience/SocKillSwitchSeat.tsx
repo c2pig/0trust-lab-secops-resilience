@@ -280,299 +280,15 @@ export function SocKillSwitchSeat({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span style={{ fontSize: '13px', color: '#e2e8f0' }}>Nadia Morales · SOC Lead</span>
-          <span
-            className="mono"
-            style={{
-              padding: '4px 9px',
-              borderRadius: '5px',
-              fontSize: '12px',
-              fontWeight: 600,
-              backgroundColor: statusPill.bg,
-              color: statusPill.fg,
-              border: `1px solid ${statusPill.border}`
-            }}
-          >
-            {statusPill.label}
-          </span>
         </div>
       </div>
 
-      {/* Focused 3-Metric Security Posture Strip */}
-      <div className="secops-posture-strip">
-        <div className="secops-posture-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Open Detections
-            </span>
-            <span className={`badge mono ${openDetectionsCount > 0 ? 'badge-crimson' : 'badge-emerald'}`}>
-              {openDetectionsCount} OPEN
-            </span>
-          </div>
-          <div className="mono" style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {openDetectionsCount}
-          </div>
-          <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-            {openDetectionsCount > 0 ? 'Requires analyst triage' : 'Queue clear'}
-          </div>
-        </div>
-
-        <div className="secops-posture-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Admission Posture
-            </span>
-            <span className={`badge mono ${isUnverifiedBuild ? 'badge-amber' : 'badge-emerald'}`}>
-              {isUnverifiedBuild ? 'UNVERIFIED' : 'ATTESTED'}
-            </span>
-          </div>
-          <div className="mono" style={{ fontSize: '13px', fontWeight: 700, color: isUnverifiedBuild ? 'var(--accent-amber-ink)' : 'var(--text-primary)' }}>
-            {isUnverifiedBuild
-              ? `tag:${deployedBuild?.tag ?? 'v2.4.1-hotfix'} (unpinned)`
-              : `sha256:${(deployedBuild?.promptSha256 ?? '4a8b91c0e2f7').slice(0, 12)}…`}
-          </div>
-          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-            {isUnverifiedBuild ? 'Prompt SHA-256 unverified' : 'Rekor Verified · AI-BOM Match'}
-          </div>
-        </div>
-
-        <div className="secops-posture-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Containment SLA
-            </span>
-            <span className="mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              Target &lt; 250ms
-            </span>
-          </div>
-          <div className="mono" style={{ fontSize: '16px', fontWeight: 700, color: isContained ? 'var(--accent-emerald-ink)' : 'var(--text-primary)' }}>
-            {containmentClockMs !== null ? `${containmentClockMs} ms` : 'Standby'}
-          </div>
-          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-            {isContained ? activeKillSwitchTier : '3-Tier Breaker Armed'}
-          </div>
-        </div>
-      </div>
-
-      {/* Main Workspace */}
-      <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        {/* Live Telemetry Stream Strip (Preserves #tour-soc-probe) */}
-        <div
-          id="tour-soc-probe"
-          style={{
-            padding: '10px 14px',
-            borderRadius: 'var(--radius-md)',
-            border: `1px solid ${
-              isContained
-                ? 'var(--accent-emerald-border)'
-                : canaryTripped || velocityAlertActive
-                  ? 'var(--accent-crimson-border)'
-                  : 'var(--border-subtle)'
-            }`,
-            backgroundColor: isContained
-              ? 'var(--accent-emerald-dim)'
-              : canaryTripped || velocityAlertActive
-                ? 'var(--accent-crimson-dim)'
-                : 'var(--bg-canvas)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '10px'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-            <Radio
-              size={14}
-              style={{
-                color: isContained
-                  ? 'var(--accent-emerald-ink)'
-                  : canaryTripped || velocityAlertActive
-                    ? 'var(--accent-crimson-ink)'
-                    : 'var(--accent-primary-ink)'
-              }}
-            />
-            <span>
-              <strong className="mono" style={{ color: 'var(--text-primary)' }}>
-                Live Telemetry Stream:
-              </strong>{' '}
-              {isContained
-                ? `Containment active (${activeKillSwitchTier}) — Malicious tool egress and runaway execution halted.`
-                : canaryTripped || velocityAlertActive
-                  ? 'Incoming anomalies detected from prod-us-central1 — Analyze forensics below, confirm True Positive, and execute containment.'
-                  : isUnverifiedBuild
-                    ? 'Unpinned build deployed to prod-us-central1 — Monitoring incoming support traffic for prompt-drift behavior…'
-                    : 'Listening on prod-us-central1 (erp-agents) — Incoming detections stream automatically into the queue below.'}
-            </span>
-          </div>
-          <span
-            className={`badge mono ${
-              isContained
-                ? 'badge-emerald'
-                : canaryTripped || velocityAlertActive
-                  ? 'badge-crimson'
-                  : isUnverifiedBuild
-                    ? 'badge-amber'
-                    : ''
-            }`}
-          >
-            {isContained
-              ? 'CONTAINED'
-              : canaryTripped || velocityAlertActive
-                ? `${openDetectionsCount} ACTIONABLE`
-                : isUnverifiedBuild
-                  ? 'DRIFT WATCH'
-                  : 'LISTENING'}
-          </span>
-        </div>
-
-        {/* Progressive Stage Indicator: [1. Signals] -> [2. Analyze] -> [3. Act] */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-            gap: '8px'
-          }}
-        >
-          <div
-            style={{
-              padding: '8px 12px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--accent-primary-border)',
-              backgroundColor: 'var(--bg-canvas)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span
-                className="mono"
-                style={{
-                  width: '20px',
-                  height: '20px',
-                  borderRadius: '999px',
-                  backgroundColor: 'var(--accent-primary-ink)',
-                  color: '#ffffff',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-              >
-                1
-              </span>
-              <div>
-                <div style={{ fontSize: '12px', fontWeight: 700 }}>Signals</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Click any row to inspect</div>
-              </div>
-            </div>
-            <span className="badge mono badge-blue">LIVE</span>
-          </div>
-
-          <div
-            style={{
-              padding: '8px 12px',
-              borderRadius: 'var(--radius-sm)',
-              border: `1px solid ${drawerOpen ? 'var(--accent-primary-border)' : 'var(--border-subtle)'}`,
-              backgroundColor: 'var(--bg-canvas)',
-              opacity: drawerOpen ? 1 : 0.72,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span
-                className="mono"
-                style={{
-                  width: '20px',
-                  height: '20px',
-                  borderRadius: '999px',
-                  backgroundColor: drawerOpen ? 'var(--accent-primary-ink)' : 'var(--border-strong)',
-                  color: '#ffffff',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-              >
-                2
-              </span>
-              <div>
-                <div style={{ fontSize: '12px', fontWeight: 700 }}>Analyze</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Telemetry sidebar</div>
-              </div>
-            </div>
-            <span className={`badge mono ${drawerOpen ? 'badge-blue' : ''}`}>
-              {drawerOpen ? 'OPEN' : 'STANDBY'}
-            </span>
-          </div>
-
-          <div
-            style={{
-              padding: '8px 12px',
-              borderRadius: 'var(--radius-sm)',
-              border: `1px solid ${
-                isContained
-                  ? 'var(--accent-emerald-border)'
-                  : canExecuteContainment
-                    ? 'var(--accent-amber-border)'
-                    : 'var(--border-subtle)'
-              }`,
-              backgroundColor: 'var(--bg-canvas)',
-              opacity: canExecuteContainment || isContained ? 1 : 0.72,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span
-                className="mono"
-                style={{
-                  width: '20px',
-                  height: '20px',
-                  borderRadius: '999px',
-                  backgroundColor: isContained
-                    ? 'var(--accent-emerald-ink)'
-                    : canExecuteContainment
-                      ? 'var(--accent-crimson-ink)'
-                      : 'var(--border-strong)',
-                  color: '#ffffff',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-              >
-                3
-              </span>
-              <div>
-                <div style={{ fontSize: '12px', fontWeight: 700 }}>Act</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Blast-radius containment</div>
-              </div>
-            </div>
-            <span
-              className={`badge mono ${
-                isContained ? 'badge-emerald' : canExecuteContainment ? 'badge-crimson' : ''
-              }`}
-            >
-              {isContained ? 'CONTAINED' : canExecuteContainment ? 'ARMED' : 'LOCKED'}
-            </span>
-          </div>
-        </div>
-
-        {/* STAGE 1: FULL-WIDTH DATADOG-STYLE SIGNALS TABLE */}
+      {/* Main Workspace: Straight to Runtime Logs & Signals Table */}
+      <div id="tour-soc-probe" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div className="secops-pane" style={{ width: '100%' }}>
           <div className="secops-pane-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Runtime Signals</span>
+              <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Runtime Logs &amp; Signals</span>
               <span className="mono" style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 ({visibleSignals.length})
               </span>
@@ -592,7 +308,7 @@ export function SocKillSwitchSeat({
                     color: filter === f ? 'var(--accent-primary-ink)' : 'var(--text-secondary)'
                   }}
                 >
-                  {f === 'ALL' ? 'All' : f === 'OPEN' ? 'Open' : 'Crit'}
+                  {f === 'ALL' ? 'All' : f === 'OPEN' ? 'Alerts' : 'Critical'}
                 </button>
               ))}
               {(canExecuteContainment || isContained || tier3BlockedWithoutCosign) && (
@@ -606,7 +322,7 @@ export function SocKillSwitchSeat({
                   style={{ marginLeft: '4px' }}
                 >
                   <Zap size={12} />
-                  <span>Containment ({isContained ? activeKillSwitchTier : 'Armed'})</span>
+                  <span>{isContained ? `Contained (${activeKillSwitchTier})` : 'Response Actions'}</span>
                 </button>
               )}
             </div>
@@ -615,7 +331,7 @@ export function SocKillSwitchSeat({
           <div style={{ overflowX: 'auto' }}>
             {visibleSignals.length === 0 ? (
               <div style={{ padding: '16px', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                No detections match this filter.
+                No signals match this filter.
               </div>
             ) : (
               <table
@@ -637,11 +353,11 @@ export function SocKillSwitchSeat({
                     }}
                   >
                     <th style={{ padding: '8px 12px', fontWeight: 600 }}>TIME</th>
-                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>SEV</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>LEVEL</th>
                     <th style={{ padding: '8px 12px', fontWeight: 600 }}>RULE</th>
                     <th style={{ padding: '8px 12px', fontWeight: 600 }}>SIGNAL</th>
                     <th style={{ padding: '8px 12px', fontWeight: 600 }}>WORKLOAD</th>
-                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>EVENT / MCP CALL</th>
+                    <th style={{ padding: '8px 12px', fontWeight: 600 }}>EVENT / TOOL CALL</th>
                     <th style={{ padding: '8px 12px', fontWeight: 600 }}>STATUS</th>
                   </tr>
                 </thead>
@@ -677,7 +393,7 @@ export function SocKillSwitchSeat({
                                   : ''
                             }`}
                           >
-                            {sig.severity === 'CRITICAL' ? 'CRIT' : sig.severity}
+                            {sig.severity === 'CRITICAL' ? 'Error' : sig.severity === 'HIGH' ? 'Warn' : 'Info'}
                           </span>
                         </td>
                         <td className="mono" style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
@@ -715,7 +431,13 @@ export function SocKillSwitchSeat({
                                       : 'var(--accent-amber-ink)'
                             }}
                           >
-                            {st === 'TRUE_POSITIVE' ? 'CONFIRMED TP' : st === 'FALSE_POSITIVE' ? 'BENIGN' : st}
+                            {st === 'TRUE_POSITIVE'
+                              ? 'Confirmed'
+                              : st === 'FALSE_POSITIVE'
+                                ? 'Allowed'
+                                : st === 'CONTAINED'
+                                  ? 'Contained'
+                                  : 'Alert'}
                           </span>
                         </td>
                       </tr>

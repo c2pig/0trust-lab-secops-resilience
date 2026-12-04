@@ -146,115 +146,45 @@ export function MlSecOpsBomSeat({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span style={{ fontSize: '13px', color: '#e2e8f0' }}>Kieran Patel · Release Security</span>
-          <span
-            className="mono"
-            style={{
-              padding: '4px 9px',
-              borderRadius: '5px',
-              fontSize: '12px',
-              fontWeight: 600,
-              backgroundColor: statusPill.bg,
-              color: statusPill.fg,
-              border: `1px solid ${statusPill.border}`
-            }}
-          >
-            {statusPill.label}
-          </span>
         </div>
       </div>
 
-      {/* Focused 3-Metric Release Posture Strip */}
-      <div className="secops-posture-strip">
-        <div
-          id="tour-mlsecops-pinning"
-          className="secops-posture-card"
+      {/* Single-Line Branch Pinning & Prod Tag Bar */}
+      <div
+        id="tour-mlsecops-pinning"
+        style={{
+          padding: '10px 18px',
+          borderBottom: '1px solid var(--border-subtle)',
+          backgroundColor: 'var(--bg-canvas)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}
+      >
+        <div className="mono" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+          <strong style={{ color: 'var(--text-primary)' }}>prod:</strong> agent-erp-support-01 · {deployedBuild?.tag ?? 'v1.4.1'}
+        </div>
+        <label
           style={{
-            borderColor: enforceHashPinning ? 'var(--accent-emerald-border)' : 'var(--accent-amber-border)',
-            backgroundColor: enforceHashPinning ? 'var(--accent-emerald-dim)' : 'var(--accent-amber-dim)'
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '12.5px',
+            fontWeight: 600,
+            color: 'var(--text-primary)',
+            cursor: 'pointer'
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Prompt Tamper Protection
-            </span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onToggleHashPinning(!enforceHashPinning)}
-            >
-              {enforceHashPinning ? 'Turn OFF' : 'Turn ON'}
-            </button>
-          </div>
-          <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {enforceHashPinning ? 'Fail-Closed (SHA-256 Enforced)' : 'Permissive (Tag-Only)'}
-          </div>
-          <div style={{ fontSize: '11.5px', color: enforceHashPinning ? 'var(--accent-emerald-ink)' : 'var(--accent-amber-ink)' }}>
-            {enforceHashPinning ? 'Blocks unattested prompt drift (403)' : 'Any prompt change can ship'}
-          </div>
-        </div>
-
-        <div className="secops-posture-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Admission Verdict
-            </span>
-            <span
-              className={`badge mono ${
-                isBlocked3A || isAttested ? 'badge-emerald' : isBypassed ? 'badge-amber' : ''
-              }`}
-            >
-              {isBlocked3A ? '403 BLOCKED' : isBypassed ? 'BYPASSED' : isAttested ? 'ATTESTED' : 'PENDING'}
-            </span>
-          </div>
-          <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {isBlocked3A
-              ? `PR #${pr.prNumber} Rejected`
-              : isBypassed
-                ? `PR #${pr.prNumber} Unverified`
-                : isAttested
-                  ? `PR #${pr.prNumber} Verified`
-                  : 'Awaiting Gate Run'}
-          </div>
-          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-            5-Gate CycloneDX AI-BOM + Cosign
-          </div>
-        </div>
-
-        <div className="secops-posture-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Prod Running Workload
-            </span>
-            <span
-              className={`badge mono ${
-                deployedBuild?.status === 'DRIFTED_BYPASS' ? 'badge-amber' : 'badge-emerald'
-              }`}
-            >
-              {deployedBuild?.status === 'DRIFTED_BYPASS' ? 'DRIFTED' : 'ATTESTED'}
-            </span>
-          </div>
-          <div
-            style={{
-              fontSize: '13.5px',
-              fontWeight: 700,
-              color:
-                deployedBuild?.status === 'DRIFTED_BYPASS'
-                  ? 'var(--accent-amber-ink)'
-                  : deployedBuild?.status === 'ATTESTED'
-                    ? 'var(--accent-emerald-ink)'
-                    : 'var(--text-primary)'
-            }}
-          >
-            {deployedBuild
-              ? deployedBuild.status === 'DRIFTED_BYPASS'
-                ? `PR #${deployedBuild.prNumber} Live (Unsafe!)`
-                : `PR #${deployedBuild.prNumber} Live (Verified)`
-              : 'v1.4.1 (Healthy Baseline)'}
-          </div>
-          <div className="mono" style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-            agent-erp-support-01 · {deployedBuild?.tag ?? 'v1.4.1'}
-          </div>
-        </div>
+          <input
+            type="checkbox"
+            checked={enforceHashPinning}
+            onChange={(e) => onToggleHashPinning(e.target.checked)}
+            style={{ width: '15px', height: '15px', accentColor: 'var(--accent-primary)' }}
+          />
+          <span>Require prompt SHA-256 pinning</span>
+        </label>
       </div>
 
       {/* Main Split: PR Queue + PR Workspace */}
@@ -338,28 +268,22 @@ export function MlSecOpsBomSeat({
                     </span>
                     <span
                       className={`badge ${
-                        isDriftedDeployed
-                          ? 'badge-amber'
-                          : isAttestedDeployed
-                            ? 'badge-emerald'
-                            : prBlocked
-                              ? 'badge-crimson'
-                              : ghaConclusion === 'success'
-                                ? 'badge-emerald'
-                                : ghaConclusion === 'failure'
-                                  ? 'badge-crimson'
-                                  : ''
+                        isDriftedDeployed || isAttestedDeployed
+                          ? 'badge-emerald'
+                          : prBlocked || ghaConclusion === 'failure'
+                            ? 'badge-crimson'
+                            : ghaConclusion === 'success'
+                              ? 'badge-emerald'
+                              : ''
                       }`}
                     >
-                      {isDriftedDeployed
-                        ? 'Live (Unsafe)'
-                        : isAttestedDeployed
-                          ? 'Deployed'
-                          : prBlocked
-                            ? 'Blocked'
-                            : item.preset === 'MUTATED_PROMPT_3A'
-                              ? 'Tamper Risk'
-                              : 'Verified'}
+                      {isDriftedDeployed || isAttestedDeployed
+                        ? 'Deployed'
+                        : prBlocked || ghaConclusion === 'failure'
+                          ? 'Checks failed'
+                          : ghaConclusion === 'success'
+                            ? 'Checks passed'
+                            : 'Open'}
                     </span>
                   </div>
                   <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
