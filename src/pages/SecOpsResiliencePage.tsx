@@ -124,17 +124,17 @@ export function SecOpsResiliencePage({
       {
         element: '#tour-mlsecops-pinning',
         popover: {
-          title: 'Task 1 · Test Prompt Tamper Protection',
+          title: 'Task 1 · Prompt SHA-256 Pinning',
           description:
-            '<strong>Task:</strong> Start with Hash Pinning <strong>OFF</strong> to see how an unverified tag slips into prod, then turn it <strong>ON</strong> later to block tampered prompts with <code class="mono">403 SHA-256 Mismatch</code>.'
+            '<strong>Task:</strong> Leave <strong>Require prompt SHA-256 pinning</strong> unchecked first to see how an unpinned prompt slips into prod, then check it later to block tampered prompts (<code class="mono">Checks failed · 403</code>).'
         }
       },
       {
         element: '#tour-mlsecops-pr-queue',
         popover: {
-          title: 'Task 2 · Inspect PR #418 vs. PR #419',
+          title: 'Task 2 · Inspect Open Pull Requests',
           description:
-            '<strong>Task:</strong> Select <strong>PR #418</strong> (drifted contractor prompt) or <strong>PR #419</strong> (clean attested prompt) to review the diff before shipping.'
+            '<strong>Task:</strong> Select an open PR (e.g., the unpinned prompt experiment vs. the hash-pinned release) to review its diff before shipping.'
         }
       },
       {
@@ -142,7 +142,7 @@ export function SecOpsResiliencePage({
         popover: {
           title: 'Task 3 · Ship & Hand Off to SOC',
           description:
-            '<strong>Task:</strong> Click <strong>Ship PR</strong> to run the 5-gate pipeline. Whatever deploys here runs live in Nadia’s Production War Room.',
+            '<strong>Task:</strong> Click <strong>Ship PR</strong> to run the 5-gate pipeline. Shipping an unpinned PR automatically streams live runtime detections into Nadia’s SOC table.',
           nextBtnText: 'Next: Nadia →',
           onNextClick: () => switchSeatAndAdvance('soc-commander', 'next')
         }
@@ -155,18 +155,10 @@ export function SecOpsResiliencePage({
         popover: {
           title: 'Role 2/3 · Nadia Morales (SOC Lead)',
           description:
-            '<strong>Objective:</strong> Monitor incoming runtime detections from <code class="mono">prod-us-central1</code>.<br/><strong>Task:</strong> When an unpinned build runs in production, anomalous tool calls (<code class="mono">CUST-CANARY-999</code>, <code class="mono">&gt;$50/min</code>) stream here automatically for you to triage.',
+            '<strong>Objective:</strong> Triage incoming runtime signals from <code class="mono">prod-us-central1</code> and contain threats.<br/><strong>Task:</strong> Click any row in the <strong>Runtime Logs &amp; Signals</strong> table to open the slide-over inspection sidebar (<strong>Analyze Telemetry</strong> → <strong>Confirm True Positive</strong> → <strong>Act</strong>).',
           ...(startingSeat === 'mlsecops'
             ? { onPrevClick: () => switchSeatAndAdvance('mlsecops', 'prev') }
-            : {})
-        }
-      },
-      {
-        element: '#tour-soc-switchboard',
-        popover: {
-          title: 'Task · Escalate 3-Tier Containment',
-          description:
-            '<strong>Task:</strong> Contain threats with <strong>Tier 1</strong> (MCP Freeze), <strong>Tier 2</strong> (IAM Quarantine), or request <strong>Tier 3</strong> (Global Fleet Breaker)—which fails closed (<code class="mono">403</code>) until Morgan co-signs.',
+            : {}),
           nextBtnText: 'Next: Morgan →',
           onNextClick: () => switchSeatAndAdvance('ciso-cosigner', 'next')
         }
@@ -179,7 +171,7 @@ export function SecOpsResiliencePage({
         popover: {
           title: 'Role 3/3 · Morgan Vance (CISO)',
           description:
-            '<strong>Objective:</strong> Enforce 2-of-2 dual-custody before halting the entire production agent fleet.<br/><strong>Task:</strong> Click <strong>Approve with Hardware Key (ECDSA P-256)</strong> to unlock Tier 3, then return to Nadia to halt the fleet.',
+            '<strong>Objective:</strong> Enforce 2-of-2 dual-custody before halting the entire production agent fleet.<br/><strong>Task:</strong> When Nadia escalates a fleet halt (<code class="mono">403</code>), click <strong>Approve with Hardware Key (ECDSA P-256)</strong> to unlock execution.',
           ...(startingSeat !== 'ciso-cosigner'
             ? { onPrevClick: () => switchSeatAndAdvance('soc-commander', 'prev') }
             : {})

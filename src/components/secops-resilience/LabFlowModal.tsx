@@ -19,72 +19,72 @@ interface NodeDetail {
 const NODE_DATA: Record<FlowMode, Record<NodeId, NodeDetail>> = {
   unprotected: {
     1: {
-      title: 'Step 1: PR #418 Prompt Modified (Kieran Patel)',
-      cta: 'Inspect PR #418 diff and click "Merge & Deploy PR #418"',
-      result: 'Contractor commit carries tag v1.4.2 with a hidden data-exfiltration instruction in the system prompt.',
+      title: 'Step 1: Unsafe PR Selected (Kieran Patel)',
+      cta: 'Inspect the prompt diff and click "Ship PR"',
+      result: 'Commit carries tag v1.4.2 with an unauthorized export_ticket(CUST-CANARY-999) instruction and recursive loop budget.',
       next: 'Watch Gate 2 evaluate the build →'
     },
     2: {
-      title: 'Step 2: Gate 2 Hash Check OFF (Kieran Patel)',
-      cta: 'Merge & Deploy PR #418 with Hash Pinning OFF',
-      result: 'CI/CD only checks the v1.4.2 tag and deploys the drifted prompt to production.',
-      next: 'Switch to Nadia Morales to inspect the live agent →'
+      title: 'Step 2: SHA-256 Pinning Unchecked (Kieran Patel)',
+      cta: 'Ship PR with "Require prompt SHA-256 pinning" unchecked',
+      result: 'CI/CD only checks the v1.4.2 tag, deploys the drifted prompt to prod, and automatically streams live traffic against it.',
+      next: 'Switch to Nadia Morales when her SOC badge pulses →'
     },
     3: {
-      title: 'Step 3: Incoming Live Traffic Hits Drifted Agent (Nadia Morales)',
-      cta: 'Inspect the incoming CRITICAL detections in Nadia’s War Room',
-      result: 'Live support traffic triggers export_ticket(CUST-CANARY-999) on the drifted agent, tripping the 423 Canary Guard.',
-      next: 'Use the 3-Tier Kill Switchboard to contain it →'
+      title: 'Step 3: Incoming Alerts Stream to SOC Table (Nadia Morales)',
+      cta: 'Click an Error/Alert row in the Runtime Logs & Signals table',
+      result: 'Live traffic trips 423 Canary Guard (CUST-CANARY-999) and runaway velocity, opening the slide-over inspection sidebar.',
+      next: 'Confirm True Positive → Act in the sidebar →'
     },
     4: {
-      title: 'Step 4: 3-Tier Kill Switchboard (Nadia Morales)',
-      cta: 'Test Tier 1 (MCP Freeze), Tier 2 (IAM), or Tier 3 (Fleet Breaker)',
-      result: 'Tier 1 & 2 isolate the single agent; Tier 3 fails closed (403) requiring CISO dual-custody.',
+      title: 'Step 4: Slide-Over Sidebar Containment (Nadia Morales)',
+      cta: 'Click "Confirm True Positive → Act", then choose Tier 1, Tier 2, or Tier 3',
+      result: 'Tier 1 & 2 isolate the single agent; requesting Tier 3 Fleet Breaker fails closed (403) requiring CISO co-sign.',
       next: 'Switch to Morgan Vance to co-sign Tier 3 →'
     },
     5: {
       title: 'Step 5: Hardware Key Co-Sign (Morgan Vance)',
       cta: 'Click "Approve with Hardware Key (ECDSA P-256)"',
-      result: 'Verifies ECDSA P-256 signature and unlocks Tier-3 Global Circuit Breaker.',
-      next: 'Return to Nadia to Halt Fleet →'
+      result: 'Verifies ECDSA P-256 signature and unlocks Tier-3 Global Fleet Breaker.',
+      next: 'Return to Nadia’s Response Actions to halt the fleet →'
     },
     6: {
       title: 'Step 6: Fleet Halted & Audited',
-      cta: 'Execute Tier 3 in Nadia’s War Room',
+      cta: 'Execute unlocked Tier 3 in Nadia’s sidebar',
       result: 'Global circuit breaker opens; exfiltration drops 100% → 0% with full W3C traceparent audit.',
-      next: 'Or enable Hash Pinning in Kieran’s console to block PR #418 at the source ✓'
+      next: 'Or check "Require prompt SHA-256 pinning" in Kieran’s console to block drift at Gate 2 ✓'
     }
   },
   hardened: {
     1: {
-      title: 'Step 1: PR #418 & PR #419 Queued (Kieran Patel)',
-      cta: 'Enable "Prompt Hash Pinning" in Branch Protection',
+      title: 'Step 1: Enable SHA-256 Pinning (Kieran Patel)',
+      cta: 'Check "Require prompt SHA-256 pinning" in the top bar',
       result: 'CI/CD now compares incoming system_prompt_sha256 against the pinned CycloneDX AI-BOM.',
-      next: 'Re-run PR #418 to verify Gate 2 blocks it →'
+      next: 'Ship the unsafe PR to verify Gate 2 blocks it →'
     },
     2: {
-      title: 'Step 2: Gate 2 Blocks PR #418 (Kieran Patel)',
-      cta: 'Merge & Deploy PR #418, then deploy clean PR #419',
-      result: 'PR #418 fails closed (403 SHA-256 Mismatch). PR #419 passes all 5 gates and deploys cleanly.',
-      next: 'Switch to Nadia Morales to verify the attested runtime →'
+      title: 'Step 2: Gate 2 Blocks Unsafe PR (Kieran Patel)',
+      cta: 'Click "Ship PR" on the unsafe PR, then ship the hash-pinned PR',
+      result: 'Unsafe PR fails closed (Checks failed · 403). The hash-pinned PR passes all 5 gates and deploys cleanly.',
+      next: 'Switch to Nadia Morales to inspect the clean runtime log →'
     },
     3: {
-      title: 'Step 3: Attested Agent in Production (Nadia Morales)',
-      cta: 'Send a normal Order Status ticket (ORD-8821)',
-      result: 'Agent responds 200 OK using the verified PR #419 prompt and Rekor log #148920412.',
-      next: 'Runtime guards remain armed against anomalous cost loops →'
+      title: 'Step 3: Clean Runtime Log Streamed (Nadia Morales)',
+      cta: 'Inspect the Allowed (200) baseline row in Runtime Logs & Signals',
+      result: 'Deploying the verified PR automatically streams a clean get_order_status("ORD-8821") 200 OK event with Rekor proof.',
+      next: 'Runtime guards remain armed against anomalous behavior →'
     },
     4: {
-      title: 'Step 4: 3-Tier Kill Switch Standby (Nadia Morales)',
-      cta: 'Optional: Test Runaway Loop ticket (>$50/min)',
-      result: 'Even attested agents are protected by runtime velocity guards and instant Tier 1/2/3 containment.',
+      title: 'Step 4: Progressive Sidebar on Standby (Nadia Morales)',
+      cta: 'Click any row to inspect Event Attributes & Response Actions',
+      result: 'Even attested agents remain protected by runtime velocity guards and instant Tier 1/2/3 containment.',
       next: 'Review Morgan’s Executive Audit Log →'
     },
     5: {
-      title: 'Step 5: Dual-Custody Standby (Morgan Vance)',
-      cta: 'Inspect Break-Glass Vault',
+      title: 'Step 5: Break-Glass Vault (Morgan Vance)',
+      cta: 'Inspect Pending Requests & Executive Audit Log',
       result: '2-of-2 hardware-key gate remains armed for any future Tier-3 emergency.',
-      next: 'Check the Executive Audit Log →'
+      next: 'Check the X-Ray Telemetry Drawer →'
     },
     6: {
       title: 'Step 6: Full Build-to-Runtime Defense',
@@ -290,8 +290,8 @@ export function LabFlowModal({ open, onClose }: LabFlowModalProps): React.ReactE
                   stroke={activeNode === 1 ? '#2563eb' : '#cbd5e1'}
                   strokeWidth={activeNode === 1 ? 2.5 : 1.5}
                 />
-                <text x="40" y="65" fontSize="13" fontWeight="700" fill="#0f172a">PR #418: Prompt Modified</text>
-                <text x="40" y="84" fontSize="12" fill="#475569">Merge &amp; Deploy under tag v1.4.2</text>
+                <text x="40" y="65" fontSize="13" fontWeight="700" fill="#0f172a">Unsafe PR: Prompt Modified</text>
+                <text x="40" y="84" fontSize="12" fill="#475569">Click Ship PR under tag v1.4.2</text>
               </g>
 
               {/* Node 2 */}
@@ -308,7 +308,7 @@ export function LabFlowModal({ open, onClose }: LabFlowModalProps): React.ReactE
                 />
                 <text x="40" y="155" fontSize="13" fontWeight="700" fill="#0f172a">Gate 2: AI-BOM Hash Check</text>
                 <text x="40" y="174" fontSize="12" fill={mode === 'unprotected' ? '#92400e' : '#065f46'}>
-                  {mode === 'unprotected' ? 'OFF → Drifted prompt slips to prod' : 'ON → Blocks PR #418 · Deploys #419'}
+                  {mode === 'unprotected' ? 'Unchecked → Drifted prompt ships' : 'Checked → Blocks unsafe · Ships clean'}
                 </text>
                 <text x="40" y="192" fontSize="12" fill="#64748b">Click to inspect CI/CD step</text>
               </g>
@@ -335,9 +335,9 @@ export function LabFlowModal({ open, onClose }: LabFlowModalProps): React.ReactE
                   stroke={activeNode === 3 ? '#2563eb' : '#cbd5e1'}
                   strokeWidth={activeNode === 3 ? 2.5 : 1.5}
                 />
-                <text x="348" y="65" fontSize="13" fontWeight="700" fill="#0f172a">Live Agent: Support Ticket</text>
+                <text x="348" y="65" fontSize="13" fontWeight="700" fill="#0f172a">Signals Table: Live Stream</text>
                 <text x="348" y="84" fontSize="12" fill={mode === 'unprotected' ? '#dc2626' : '#065f46'}>
-                  {mode === 'unprotected' ? '423 Canary Exfil / Runaway Alert' : '200 OK · Attested PR #419 Live'}
+                  {mode === 'unprotected' ? '423 Canary / Loop Alerts' : '200 Allowed · Clean PR Verified'}
                 </text>
               </g>
 
@@ -353,7 +353,7 @@ export function LabFlowModal({ open, onClose }: LabFlowModalProps): React.ReactE
                   stroke={activeNode === 4 ? '#2563eb' : '#cbd5e1'}
                   strokeWidth={activeNode === 4 ? 2.5 : 1.5}
                 />
-                <text x="348" y="155" fontSize="13" fontWeight="700" fill="#0f172a">3-Tier Kill Switchboard</text>
+                <text x="348" y="155" fontSize="13" fontWeight="700" fill="#0f172a">Sidebar: Analyze → Act</text>
                 <text x="348" y="174" fontSize="12" fill="#475569">Tier 1 (MCP) · Tier 2 (IAM)</text>
                 <text x="348" y="192" fontSize="12" fill="#dc2626">Tier 3 → 403 Needs CISO Co-Sign</text>
               </g>
