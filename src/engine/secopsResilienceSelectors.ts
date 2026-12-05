@@ -20,6 +20,7 @@ export interface SecOpsSeatItem {
   appLabel: string;
   avatarInitials: string;
   avatarColor: string;
+  isAssignedSecurityRole?: boolean;
   badge?: SecOpsSeatBadge | null;
 }
 
@@ -158,6 +159,7 @@ export function buildSecOpsSeats(
       appLabel: 'Canary & Kill-Switchboard',
       avatarInitials: 'NM',
       avatarColor: '#059669',
+      isAssignedSecurityRole: true,
       badge: socBadge
     },
     {
