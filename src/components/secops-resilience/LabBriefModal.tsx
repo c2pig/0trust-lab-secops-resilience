@@ -4,12 +4,42 @@ import { LayoutGrid, X } from 'lucide-react';
 export interface LabBriefModalProps {
   open: boolean;
   onClose: () => void;
+  userName?: string | null;
 }
 
 type BriefTab = 'scenarios' | 'objective' | 'architecture';
 
-export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.ReactElement | null {
+function useCampusUserName(open: boolean, propUserName?: string | null): string | null {
+  const [fetchedName, setFetchedName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || propUserName !== undefined) return;
+    let cancelled = false;
+    fetch('/api/campus/me', { credentials: 'include', cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { authenticated?: boolean; name?: string | null };
+      })
+      .then((data) => {
+        if (!cancelled && data?.authenticated && typeof data.name === 'string' && data.name.trim()) {
+          setFetchedName(data.name.trim());
+        }
+      })
+      .catch(() => {
+        // Ignore when running locally or unauthenticated
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, propUserName]);
+
+  return propUserName !== undefined ? propUserName : fetchedName;
+}
+
+export function LabBriefModal({ open, onClose, userName }: LabBriefModalProps): React.ReactElement | null {
   const [activeTab, setActiveTab] = useState<BriefTab>('scenarios');
+  const resolvedUserName = useCampusUserName(open, userName);
+  const defenderName = resolvedUserName || 'You';
 
   useEffect(() => {
     if (!open) return;
@@ -225,7 +255,7 @@ export function LabBriefModal({ open, onClose }: LabBriefModalProps): React.Reac
               <line x1="204" y1="74" x2="232" y2="74" stroke="#d97706" strokeWidth="2" markerEnd="url(#lb-arr-warn)" />
 
               <rect x="236" y="42" width="194" height="64" rx="8" fill="#ffffff" stroke="#dc2626" strokeWidth="1.5" />
-              <text x="248" y="64" fontSize="12.5" fontWeight="700" fill="#0f172a">2. Nadia (SOC Table)</text>
+              <text x="248" y="64" fontSize="12.5" fontWeight="700" fill="#0f172a">2. {defenderName} (SOC Table)</text>
               <text x="248" y="84" fontSize="12" fill="#dc2626">423 Canary &amp; Loop alerts</text>
 
               <line x1="430" y1="74" x2="458" y2="74" stroke="#dc2626" strokeWidth="2" markerEnd="url(#lb-arr-err)" />
