@@ -1,6 +1,7 @@
 import { getGcpAccessToken } from './_gcpAuth';
 import type { LabExecutionMode } from './canary-probe';
 import type { SecOpsEnv } from './verify-bom';
+import { sanitizeErrorMessage } from '../_telemetry';
 
 export type KillSwitchAction =
   | 'TIER_1_MCP_FREEZE'
@@ -120,7 +121,7 @@ async function callGcpServiceAccountToggle(params: {
       rpc,
       targetSaEmail: params.saEmail,
       latencyMs: Math.max(1, Date.now() - startedAt),
-      errorReason: err instanceof Error ? err.message : `GCP IAM ${rpc} request failed`
+      errorReason: err instanceof Error ? sanitizeErrorMessage(err) : `GCP IAM ${rpc} request failed`
     };
   }
 }
