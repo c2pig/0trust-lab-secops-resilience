@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { onRequest as edgeMiddleware } from '../functions/api/_middleware';
 import {
   buildOtlpLogPayload,
   buildOtlpTracePayload,
+  onRequest as edgeMiddleware,
   redactSensitiveStrings,
   sanitizeErrorMessage
-} from '../functions/api/_telemetry';
-import { onRequestPost as createPrPost } from '../functions/api/secops-resilience/create-pr';
+} from '@c2pig/lab-runtime';
+import { onRequestPost as createPrPost } from '../server/routes/create-pr';
 
 const FAKE_JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.SuperSecretSignatureXYZ123';
 const FAKE_BEARER = 'Bearer super-secret-bearer-token-999';

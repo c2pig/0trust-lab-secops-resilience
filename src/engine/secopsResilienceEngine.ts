@@ -10,7 +10,7 @@ import {
   SecOpsResilienceState,
   SupplyChainGate
 } from '../contracts/secopsContract';
-import { ObservabilitySpan } from '../types';
+import type { ObservabilitySpan } from '@c2pig/lab-shell';
 
 export const DEFAULT_REKOR_UUID =
   '108e9186e8c5677a205d5cd4d7e33c5e2889236748dd959d4051cd961663beea0edc9a5cf386f046';

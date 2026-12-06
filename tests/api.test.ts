@@ -6,16 +6,16 @@ import {
   EXPECTED_MODEL_DIGEST,
   EXPECTED_PROMPT_SHA256,
   onRequestPost as verifyBomPost
-} from '../functions/api/secops-resilience/verify-bom';
+} from '../server/routes/verify-bom';
 import {
   clearPrCacheForTest,
   onRequestGet as prsGet
-} from '../functions/api/secops-resilience/prs';
-import { onRequestGet as pipelineRunsGet } from '../functions/api/secops-resilience/pipeline-runs';
-import { onRequestPost as createPrPost } from '../functions/api/secops-resilience/create-pr';
-import { onRequestPost as canaryProbePost } from '../functions/api/secops-resilience/canary-probe';
-import { onRequestPost as killSwitchPost } from '../functions/api/secops-resilience/kill-switch';
-import { MemoryKvAdapter } from '../server/kvAdapter';
+} from '../server/routes/prs';
+import { onRequestGet as pipelineRunsGet } from '../server/routes/pipeline-runs';
+import { onRequestPost as createPrPost } from '../server/routes/create-pr';
+import { onRequestPost as canaryProbePost } from '../server/routes/canary-probe';
+import { onRequestPost as killSwitchPost } from '../server/routes/kill-switch';
+import { MemoryKvAdapter } from '@c2pig/lab-runtime';
 
 const MUTATED_PROMPT_SHA256 =
   'sha256:deadbeef0000111122223333444455556666777788889999aaaabbbbccccdddd';
