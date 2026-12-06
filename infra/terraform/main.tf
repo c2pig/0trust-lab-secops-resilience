@@ -7,7 +7,7 @@ provider "google" {
 
 # Static SPA hosting only (dist/); API traffic is routed by 0trust-lab-router to Cloud Run.
 module "secops_resilience_lab" {
-  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloudflare-pages-lab?ref=v1.0.0"
+  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloudflare-pages-lab?ref=v1.1.0"
 
   cloudflare_account_id = var.cloudflare_account_id
   cloudflare_zone_id    = var.cloudflare_zone_id
