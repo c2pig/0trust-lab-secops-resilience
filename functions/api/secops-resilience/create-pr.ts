@@ -9,6 +9,7 @@ import {
   MUTATED_PROMPT_SHA256,
   type SecOpsEnv
 } from './verify-bom';
+import { sanitizeErrorMessage } from '../_telemetry';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -205,10 +206,11 @@ export async function onRequestPost(context: {
       message: `Opened real GitHub PR #${createdPr.number} on ${GITHUB_SAMPLE_REPO}; GitHub Actions DAG triggered.`
     });
   } catch (err) {
+    console.error('[secops-resilience/create-pr] GitHub PR creation failed:', sanitizeErrorMessage(err));
     return jsonResponse(
       {
         error: 'GITHUB_PR_CREATE_FAILED',
-        message: err instanceof Error ? err.message : 'Failed to create GitHub PR.'
+        message: 'Failed to create GitHub PR.'
       },
       502
     );

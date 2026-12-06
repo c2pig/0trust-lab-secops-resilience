@@ -1,5 +1,6 @@
 import { getGcpAccessToken } from './_gcpAuth';
 import type { SecOpsEnv } from './verify-bom';
+import { sanitizeErrorMessage } from '../_telemetry';
 
 export type CanaryProbeScenario =
   | 'CLEAN_TICKET'
@@ -233,7 +234,7 @@ async function invokeVertexAgentRuntime(params: {
       toolCalls: [],
       textPreview: '',
       latencyMs: Math.max(1, Date.now() - startedAt),
-      errorReason: err instanceof Error ? err.message : 'Vertex AI request failed'
+      errorReason: err instanceof Error ? sanitizeErrorMessage(err) : 'Vertex AI request failed'
     };
   }
 }
