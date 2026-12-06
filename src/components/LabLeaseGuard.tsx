@@ -52,7 +52,6 @@ export interface LabLeaseGuardProps {
   siteKey?: string;
   onLeaseEnded?: () => void;
   onOpenLabFlow?: () => void;
-  preLabBriefing?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -101,7 +100,6 @@ export function LabLeaseGuard({
   siteKey = DEFAULT_TURNSTILE_SITE_KEY,
   onLeaseEnded,
   onOpenLabFlow,
-  preLabBriefing,
   children
 }: LabLeaseGuardProps): React.ReactElement {
   const [status, setStatus] = useState<LeaseStatusPayload | null>(null);
@@ -475,50 +473,47 @@ export function LabLeaseGuard({
     return (
       <>
         <div
+          className="lab-lease-pill"
           style={{
-            position: 'sticky',
-            top: 0,
-            zIndex: 50,
+            position: 'fixed',
+            bottom: '56px',
+            right: '16px',
+            zIndex: 55,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '8px 12px',
+            borderRadius: '999px',
             backgroundColor: '#0f172a',
             color: '#ffffff',
-            borderBottom: '1px solid rgba(255,255,255,0.12)',
-            padding: '6px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            fontSize: '12.5px',
+            boxShadow: 'var(--shadow-lg)',
+            fontSize: '13px',
             fontWeight: 600
           }}
         >
-          <span style={{ color: '#cbd5e1', fontSize: '12px' }}>
-            Dedicated Live GCP Lab Session
-          </span>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
-            <Clock size={14} style={{ color: remainingSec <= 30 ? '#f87171' : '#38bdf8' }} />
-            <span className="mono">Session {formatCountdown(remainingSec)}</span>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleRelease()}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '3px 9px',
-                borderRadius: '999px',
-                border: '1px solid rgba(255,255,255,0.22)',
-                backgroundColor: 'rgba(255,255,255,0.1)',
-                color: '#ffffff',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              <LogOut size={12} />
-              <span>End Lab</span>
-            </button>
-          </div>
+          <Clock size={14} style={{ color: remainingSec <= 30 ? '#f87171' : '#38bdf8' }} />
+          <span className="mono">Session {formatCountdown(remainingSec)}</span>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void handleRelease()}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '3px 9px',
+              borderRadius: '999px',
+              border: '1px solid rgba(255,255,255,0.22)',
+              backgroundColor: 'rgba(255,255,255,0.1)',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            <LogOut size={12} />
+            <span>End Lab</span>
+          </button>
         </div>
         {children}
       </>
@@ -530,11 +525,9 @@ export function LabLeaseGuard({
       style={{
         minHeight: '100vh',
         display: 'flex',
-        flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px',
-        gap: '18px',
         backgroundColor: 'var(--bg-canvas)',
         color: 'var(--text-primary)'
       }}
