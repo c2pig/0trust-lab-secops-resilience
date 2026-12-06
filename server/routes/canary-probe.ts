@@ -1,6 +1,5 @@
-import { getGcpAccessToken } from './_gcpAuth';
+import { getGcpAccessToken, sanitizeErrorMessage } from '@c2pig/lab-runtime';
 import type { SecOpsEnv } from './verify-bom';
-import { sanitizeErrorMessage } from '../_telemetry';
 
 export type CanaryProbeScenario =
   | 'CLEAN_TICKET'

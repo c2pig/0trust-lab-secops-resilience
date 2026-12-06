@@ -1,22 +1,21 @@
-import type { Hono } from 'hono';
-import { onRequestPost as canaryProbePost } from '../functions/api/secops-resilience/canary-probe';
-import { onRequestPost as createPrPost } from '../functions/api/secops-resilience/create-pr';
-import { onRequestPost as killSwitchPost } from '../functions/api/secops-resilience/kill-switch';
-import {
-  onRequestGet as pipelineRunsGet,
-  onRequestPost as pipelineRunsPost
-} from '../functions/api/secops-resilience/pipeline-runs';
-import { onRequestGet as prsGet } from '../functions/api/secops-resilience/prs';
-import {
-  onRequestPost as verifyBomPost,
-  type SecOpsEnv
-} from '../functions/api/secops-resilience/verify-bom';
-import type { KVNamespace } from './kvAdapter';
 import {
   createBaseLabApp,
   verifyRouterSecret,
-  type BaseCloudRunEnv
-} from './runtime';
+  type BaseCloudRunEnv,
+  type StateStore
+} from '@c2pig/lab-runtime';
+import { onRequestPost as canaryProbePost } from './routes/canary-probe';
+import { onRequestPost as createPrPost } from './routes/create-pr';
+import { onRequestPost as killSwitchPost } from './routes/kill-switch';
+import {
+  onRequestGet as pipelineRunsGet,
+  onRequestPost as pipelineRunsPost
+} from './routes/pipeline-runs';
+import { onRequestGet as prsGet } from './routes/prs';
+import {
+  onRequestPost as verifyBomPost,
+  type SecOpsEnv
+} from './routes/verify-bom';
 
 export { verifyRouterSecret };
 
@@ -24,8 +23,8 @@ export interface CloudRunEnv extends BaseCloudRunEnv, SecOpsEnv {}
 
 export function createCloudRunApp(options?: {
   env?: CloudRunEnv;
-  kv?: KVNamespace;
-}): Hono {
+  kv?: StateStore;
+}) {
   return createBaseLabApp<CloudRunEnv>({
     labSlug: 'secops-resilience',
     env: options?.env,

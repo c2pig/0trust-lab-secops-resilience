@@ -9,7 +9,7 @@ import {
   MUTATED_PROMPT_SHA256,
   type SecOpsEnv
 } from './verify-bom';
-import { sanitizeErrorMessage } from '../_telemetry';
+import { sanitizeErrorMessage } from '@c2pig/lab-runtime';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

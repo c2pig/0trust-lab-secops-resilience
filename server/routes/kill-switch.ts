@@ -1,7 +1,6 @@
-import { getGcpAccessToken } from './_gcpAuth';
+import { getGcpAccessToken, sanitizeErrorMessage } from '@c2pig/lab-runtime';
 import type { LabExecutionMode } from './canary-probe';
 import type { SecOpsEnv } from './verify-bom';
-import { sanitizeErrorMessage } from '../_telemetry';
 
 export type KillSwitchAction =
   | 'TIER_1_MCP_FREEZE'
