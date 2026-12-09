@@ -6,7 +6,7 @@
   "repo": "c2pig/0trust-lab-secops-resilience",
   "routePath": "/secops-resilience",
   "apiPrefix": "/api/secops-resilience",
-  "standaloneUrl": "https://lab.0trust.dev/secops-resilience",
+  "standaloneUrl": "https://old-lab.0trust.dev/secops-resilience",
   "localDevPort": 5178,
   "archetype": "B+C",
   "seats": [
