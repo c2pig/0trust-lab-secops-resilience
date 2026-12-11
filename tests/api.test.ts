@@ -635,10 +635,11 @@ describe('Lab 3 API Routes — AI-BOM, Canary Tripwire, 3-Tier Kill Switch & Ses
       });
       assert.equal(fallbackRes.status, 200);
       const fallbackData = (await fallbackRes.json()) as {
-        rekor_entry: { source: string; logIndex: number };
+        rekor_entry: { source: string; logIndex: number; verified: boolean };
       };
       assert.equal(fallbackData.rekor_entry.source, 'rekor-fallback');
       assert.equal(fallbackData.rekor_entry.logIndex, 148920412);
+      assert.equal(fallbackData.rekor_entry.verified, false);
     });
   });
 
@@ -816,6 +817,24 @@ describe('Lab 3 API Routes — AI-BOM, Canary Tripwire, 3-Tier Kill Switch & Ses
       assert.ok(numbers.includes(1));
       assert.ok(numbers.includes(2));
       assert.ok(numbers.includes(10));
+    });
+
+    it('throttles live PR creation at 3 per session per hour with 429 RATE_LIMIT_EXCEEDED', async () => {
+      const kv = new MemoryKvAdapter({ labSlug: 'secops-resilience' });
+      await kv.put('lab3:pr-quota:sess_quota_cap', JSON.stringify({ count: 3 }), {
+        expirationTtl: 3600
+      });
+      const res = await createPrPost({
+        request: new Request('https://lab.0trust.dev/api/secops-resilience/create-pr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Session-Id': 'sess_quota_cap' },
+          body: JSON.stringify({ preset: 'VERIFIED_PINNED' })
+        }),
+        env: { STATE_KV: kv, GITHUB_TOKEN: 'ghp_test_token' }
+      });
+      assert.equal(res.status, 429);
+      const data = (await res.json()) as { error: string };
+      assert.equal(data.error, 'RATE_LIMIT_EXCEEDED');
     });
   });
 });

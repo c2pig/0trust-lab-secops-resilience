@@ -9,7 +9,12 @@ import {
   MUTATED_PROMPT_SHA256,
   type SecOpsEnv
 } from './verify-bom';
-import { sanitizeErrorMessage } from '@c2pig/lab-runtime';
+import { sanitizeErrorMessage, sanitizeSessionId } from '@c2pig/lab-runtime';
+
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_LIVE_PRS_PER_HOUR = 3;
+const PR_QUOTA_TTL_SECONDS = 3600;
+const ephemeralPrQuota = new Map<string, { count: number; expiresAt: number }>();
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -21,14 +26,40 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+async function consumeLivePrQuota(env: SecOpsEnv, sessionId: string): Promise<boolean> {
+  const key = `lab3:pr-quota:${sessionId}`;
+  const now = Date.now();
+  if (env.STATE_KV) {
+    const raw = await env.STATE_KV.get(key);
+    const parsed = raw ? (JSON.parse(raw) as { count?: number }) : { count: 0 };
+    const count = Number(parsed.count || 0);
+    if (count >= MAX_LIVE_PRS_PER_HOUR) return false;
+    await env.STATE_KV.put(key, JSON.stringify({ count: count + 1 }), {
+      expirationTtl: PR_QUOTA_TTL_SECONDS
+    });
+    return true;
+  }
+  const existing = ephemeralPrQuota.get(key);
+  if (existing && existing.expiresAt > now) {
+    if (existing.count >= MAX_LIVE_PRS_PER_HOUR) return false;
+    existing.count += 1;
+    return true;
+  }
+  ephemeralPrQuota.set(key, { count: 1, expiresAt: now + PR_QUOTA_TTL_SECONDS * 1000 });
+  return true;
+}
+
 export async function onRequestPost(context: {
   request: Request;
   env: SecOpsEnv;
 }): Promise<Response> {
-  let body: { preset?: 'MUTATED_PROMPT_3A' | 'VERIFIED_PINNED' } = {};
+  let body: { preset?: 'MUTATED_PROMPT_3A' | 'VERIFIED_PINNED'; sessionId?: string } = {};
   try {
     const text = await context.request.text();
-    if (text.trim()) body = JSON.parse(text) as { preset?: 'MUTATED_PROMPT_3A' | 'VERIFIED_PINNED' };
+    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
+      return jsonResponse({ error: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds 64KB limit.' }, 413);
+    }
+    if (text.trim()) body = JSON.parse(text) as { preset?: 'MUTATED_PROMPT_3A' | 'VERIFIED_PINNED'; sessionId?: string };
   } catch {
     return jsonResponse({ error: 'INVALID_JSON', message: 'Request body must be valid JSON.' }, 400);
   }
@@ -36,6 +67,9 @@ export async function onRequestPost(context: {
   const preset = body.preset === 'VERIFIED_PINNED' ? 'VERIFIED_PINNED' : 'MUTATED_PROMPT_3A';
   const isMutated = preset === 'MUTATED_PROMPT_3A';
   const suffix = Math.floor(1000 + Math.random() * 9000);
+  const sessionId = sanitizeSessionId(
+    context.request.headers.get('X-Session-Id') || body.sessionId
+  );
 
   const githubToken = context.env.GITHUB_TOKEN?.trim() || '';
 
@@ -63,6 +97,17 @@ export async function onRequestPost(context: {
       pr: syntheticPr,
       message: `Created PR #${syntheticPr.prNumber} (${isMutated ? 'Unsafe Prompt Change' : 'Verified Release'}).`
     });
+  }
+
+  const allowedQuota = await consumeLivePrQuota(context.env, sessionId);
+  if (!allowedQuota) {
+    return jsonResponse(
+      {
+        error: 'RATE_LIMIT_EXCEEDED',
+        message: `Live PR creation is limited to ${MAX_LIVE_PRS_PER_HOUR} per session per hour.`
+      },
+      429
+    );
   }
 
   const fetchImpl = context.env.FETCH_IMPL ?? globalThis.fetch;

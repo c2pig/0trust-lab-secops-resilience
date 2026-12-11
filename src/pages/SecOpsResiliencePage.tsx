@@ -460,10 +460,16 @@ export function SecOpsResiliencePage({
             };
           }
           if (g.id === 'sigstore_cosign') {
+            const rekorUnreachable =
+              res.rekorEntry?.source === 'rekor-fallback' || res.rekorEntry?.verified === false;
             return {
               ...g,
               status: blocked ? ('WAITING' as const) : ('PASS' as const),
-              detail: blocked ? 'Halted by Gate 2' : `Rekor log #${rekorIdx} verified`
+              detail: blocked
+                ? 'Halted by Gate 2'
+                : rekorUnreachable
+                  ? `Rekor unreachable (fallback #${rekorIdx})`
+                  : `Rekor log #${rekorIdx} verified`
             };
           }
           return {

@@ -50,6 +50,9 @@ export async function onRequestPost(context: {
   let body: { run_id?: number; branch?: string } = {};
   try {
     const text = await context.request.text();
+    if (new TextEncoder().encode(text).length > 64 * 1024) {
+      return jsonResponse({ error: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds 64KB limit.' }, 413);
+    }
     if (text.trim()) body = JSON.parse(text) as { run_id?: number; branch?: string };
   } catch {
     return jsonResponse({ error: 'INVALID_JSON', message: 'Request body must be valid JSON.' }, 400);
