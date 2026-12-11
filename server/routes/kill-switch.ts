@@ -198,6 +198,8 @@ export async function onRequestPost(context: {
   let gcpIamMeta: Record<string, unknown> | undefined;
   let liveIamLatencyMs: number | undefined;
 
+  // By design (F14): Tier 2 toggles a single dedicated sandbox SA (AGENT_RUNTIME_SA_EMAIL) to demonstrate
+  // real GCP IAM disable/enable transitions; global effect across sessions is accepted in this teaching lab.
   if (requestedMode === 'live') {
     if (action === 'TIER_2_IAM_DENY' || action === 'RESET') {
       const saEmail = context.env.AGENT_RUNTIME_SA_EMAIL?.trim();

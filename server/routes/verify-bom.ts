@@ -133,7 +133,7 @@ async function verifyRekorEntry(
     logID: DEFAULT_REKOR_LOG_ID,
     integratedTime: '2026-11-22T15:30:00Z',
     oidcIssuer: 'https://token.actions.githubusercontent.com',
-    verified: true,
+    verified: false,
     source: 'rekor-fallback'
   };
 }
